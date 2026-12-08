@@ -22,6 +22,11 @@ internal static class Program
     private static readonly string LogDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"DeathlyLauncher\Logs");
 
+    // Exit codes of a process ended from outside rather than by itself:
+    // 0x40010004 (DBG_TERMINATE_PROCESS) and 0xC000013A (STATUS_CONTROL_C_EXIT).
+    private const int ClosedByWindows = 0x40010004;
+    private const int ClosedByControlC = unchecked((int)0xC000013A);
+
     [STAThread]
     private static void Main()
     {
@@ -42,18 +47,33 @@ internal static class Program
         start.WorkingDirectory = folder;
         start.RedirectStandardError = true;
 
+        var errorText = new StringBuilder();
         string errors;
         int exitCode;
         try
         {
-            using (Process process = Process.Start(start))
+            // Neither is disposed: a game may still hold the error pipe, so the
+            // reader can still be running when this returns, and this program
+            // exits straight after anyway.
+            var pipeClosed = new System.Threading.ManualResetEvent(false);
+            var process = new Process();
+            process.StartInfo = start;
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e)
             {
-                // Only the error output is redirected, so reading it to the end
-                // simply waits for DeathlyLauncher to close.
-                errors = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                exitCode = process.ExitCode;
-            }
+                if (e.Data == null) { pipeClosed.Set(); return; }
+                lock (errorText) { errorText.AppendLine(e.Data); }
+            };
+            process.Start();
+            process.BeginErrorReadLine();
+            // Waits for PowerShell itself, not for its error pipe to close: a
+            // game started from the launcher can hold that pipe open for as
+            // long as it runs. WaitForExit() with no timeout would wait for the
+            // pipe too, so a timed wait is used.
+            while (!process.WaitForExit(1000)) { }
+            // The last lines may still be on their way.
+            pipeClosed.WaitOne(2000);
+            exitCode = process.ExitCode;
+            lock (errorText) { errors = errorText.ToString(); }
         }
         catch (Exception e)
         {
@@ -64,7 +84,14 @@ internal static class Program
         }
 
         string reported = errors.TrimEnd();
-        if (exitCode != 0)
+        if (exitCode == ClosedByWindows || exitCode == ClosedByControlC)
+        {
+            // Ended from outside, such as by Windows signing out or shutting down:
+            // not a failure to run, so the player is not shown an error.
+            Log("WARN", "DeathlyLauncher was closed from outside (exit code " + exitCode + "), for example by Windows signing out or shutting down.",
+                Ctx("exitCode", exitCode, "stderr", reported), null);
+        }
+        else if (exitCode != 0)
         {
             // DeathlyLauncher.ps1 exits 0 even after its own crash handler has run,
             // so a non-zero code means PowerShell could not run it at all.

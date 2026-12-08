@@ -5,6 +5,11 @@
 // Built by Build-Setup.ps1. Settings (config.json in the install folder) and
 // accounts (%APPDATA%\DeathlyLauncher) are never touched, so running it again
 // updates an existing install.
+//
+// "/update /wait:<pid>" is how DeathlyLauncher's Update button runs it: no
+// questions, just a small "Updating..." window. It waits for that launcher
+// (process <pid>) to close, writes the files over it, leaves the shortcuts as
+// they are, and starts the launcher again.
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -31,12 +36,94 @@ internal static class SetupProgram
         { @"Assets\DeathlyLauncher.ico", "DeathlyLauncher.ico" }
     };
 
+    // How long an update waits for the old launcher to close, and then for its
+    // files to be let go of (DeathlyLauncher.exe exits just after the script).
+    private const int WaitForCloseSeconds = 60;
+    private const int FileBusySeconds = 30;
+
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        bool update = false;
+        int waitFor = 0;
+        foreach (string arg in args)
+        {
+            if (string.Equals(arg, "/update", StringComparison.OrdinalIgnoreCase)) { update = true; }
+            else if (arg.StartsWith("/wait:", StringComparison.OrdinalIgnoreCase))
+            {
+                int.TryParse(arg.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out waitFor);
+            }
+        }
+        if (update) { return Update(waitFor); }
         Application.Run(new SetupForm());
+        return 0;
+    }
+
+    // The Update button's path. Returns the process exit code.
+    private static int Update(int waitFor)
+    {
+        Log("INFO", "Update started.", Ctx("installDir", InstallDir, "waitFor", waitFor), null);
+        var form = new UpdateForm();
+        form.Show();
+        Application.DoEvents();
+        try
+        {
+            CurrentStep = "waiting for DeathlyLauncher to close";
+            WaitForProcessExit(waitFor, WaitForCloseSeconds);
+            Install(false, DateTime.Now.AddSeconds(FileBusySeconds));
+            Log("INFO", "Update finished.", Ctx("installDir", InstallDir), null);
+        }
+        catch (Exception ex)
+        {
+            // Any error: the player is told in a message box, with what to do
+            // next, and the log keeps the full cause and the step.
+            Log("ERROR", "The update failed while " + CurrentStep + ".", Ctx("installDir", InstallDir, "step", CurrentStep), ex);
+            form.Close();
+            MessageBox.Show("DeathlyLauncher could not update itself: " + ex.Message
+                + "\r\n\r\nClose every DeathlyLauncher window and run this setup file again, or download it from the DeathlyLauncher page."
+                + "\r\n\r\nA log was saved in " + Shorten(LogDir),
+                "DeathlyLauncher update", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+
+        form.Close();
+        try
+        {
+            StartLauncher();
+        }
+        catch (Exception ex)
+        {
+            // Any error: the files are in place, so the update itself worked and
+            // the player can start the launcher from its shortcut.
+            Log("ERROR", "DeathlyLauncher could not be started after the update.", Ctx("installDir", InstallDir), ex);
+            MessageBox.Show("DeathlyLauncher was updated, but could not be started: " + ex.Message
+                + "\r\n\r\nStart it from its Desktop or Start menu shortcut.",
+                "DeathlyLauncher update", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        return 0;
+    }
+
+    // Waits for the launcher that asked for the update, keeping the window drawn.
+    private static void WaitForProcessExit(int processId, int timeoutSeconds)
+    {
+        if (processId <= 0) { return; }
+        Process process;
+        try { process = Process.GetProcessById(processId); }
+        catch (ArgumentException) { return; } // Already closed.
+        using (process)
+        {
+            DateTime deadline = DateTime.Now.AddSeconds(timeoutSeconds);
+            while (!process.WaitForExit(200))
+            {
+                Application.DoEvents();
+                if (DateTime.Now >= deadline)
+                {
+                    throw new TimeoutException("DeathlyLauncher did not close within " + timeoutSeconds + " seconds.");
+                }
+            }
+        }
     }
 
     internal static Stream OpenResource(string name)
@@ -79,9 +166,12 @@ internal static class SetupProgram
         return Environment.OSVersion.Version.ToString();
     }
 
-    internal static void Install()
+    // shortcuts: also add the Desktop and Start menu shortcuts (a fresh install).
+    // busyUntil: while a file is still in use, keep retrying until then; an
+    // update is started just before the old launcher has fully let go.
+    internal static void Install(bool shortcuts, DateTime busyUntil)
     {
-        Log("INFO", "Setup started.", Ctx("installDir", InstallDir, "windows", WindowsVersion()), null);
+        Log("INFO", "Setup started.", Ctx("installDir", InstallDir, "windows", WindowsVersion(), "shortcuts", shortcuts), null);
         CurrentStep = "creating the install folder";
         Directory.CreateDirectory(InstallDir);
         for (int i = 0; i < Payload.GetLength(0); i++)
@@ -89,22 +179,51 @@ internal static class SetupProgram
             CurrentStep = "writing " + Payload[i, 0];
             string target = Path.Combine(InstallDir, Payload[i, 0]);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
-            long written;
-            using (Stream source = OpenResource(Payload[i, 1]))
-            using (FileStream file = File.Create(target))
-            {
-                source.CopyTo(file);
-                written = file.Length;
-            }
+            long written = WriteResource(Payload[i, 1], target, busyUntil);
             Log("DEBUG", "Wrote " + Payload[i, 0] + ".", Ctx("file", Payload[i, 0], "bytes", written), null);
         }
 
+        if (!shortcuts)
+        {
+            CurrentStep = "finished";
+            Log("INFO", "Setup finished: files written.", Ctx("installDir", InstallDir, "files", Payload.GetLength(0)), null);
+            return;
+        }
         CurrentStep = "creating the shortcuts";
         string exe = Path.Combine(InstallDir, "DeathlyLauncher.exe");
         CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "DeathlyLauncher.lnk"), exe);
         CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "DeathlyLauncher.lnk"), exe);
         CurrentStep = "finished";
         Log("INFO", "Setup finished: files written, Desktop and Start menu shortcuts added.", Ctx("installDir", InstallDir, "files", Payload.GetLength(0)), null);
+    }
+
+    // Writes one embedded file. Returns its size.
+    private static long WriteResource(string resource, string target, DateTime busyUntil)
+    {
+        while (true)
+        {
+            try
+            {
+                using (Stream source = OpenResource(resource))
+                using (FileStream file = File.Create(target))
+                {
+                    source.CopyTo(file);
+                    return file.Length;
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // A resource missing from this setup file: waiting will not help.
+                throw;
+            }
+            catch (IOException)
+            {
+                // In use by a launcher that is still closing: wait and try again.
+                if (DateTime.Now >= busyUntil) { throw; }
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(250);
+            }
+        }
     }
 
     // Windows' own shortcut maker, through COM, so setup needs no extra libraries.
@@ -327,7 +446,7 @@ internal sealed class SetupForm : Form
         Application.DoEvents();
         try
         {
-            SetupProgram.Install();
+            SetupProgram.Install(true, DateTime.MinValue);
             installed = true;
             status.Text = "Installed. DeathlyLauncher is on your Desktop and in the Start menu.";
             action.Text = "Start";
@@ -343,5 +462,49 @@ internal sealed class SetupForm : Form
             status.Text = "Setup failed: " + ex.Message + "\r\nA log was saved in " + SetupProgram.Shorten(SetupProgram.LogDir);
         }
         action.Enabled = true;
+    }
+}
+
+
+// The only window an update shows: the logo and one line, while files are written.
+internal sealed class UpdateForm : Form
+{
+    public UpdateForm()
+    {
+        Text = "DeathlyLauncher";
+        ClientSize = new Size(360, 96);
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        ControlBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = ColorTranslator.FromHtml("#1B1D1A");
+        ForeColor = ColorTranslator.FromHtml("#ECEBDF");
+        Font = new Font("Segoe UI", 9.75f);
+        try { Icon = new Icon(SetupProgram.OpenResource("DeathlyLauncher.ico")); }
+        catch (Exception ex)
+        {
+            // Any error: a missing picture must never stop the update.
+            SetupProgram.Log("WARN", "The setup window's icon could not be loaded; the Windows default is used.", null, ex);
+        }
+
+        var logo = new PictureBox();
+        logo.Size = new Size(56, 56);
+        logo.Location = new Point(20, 20);
+        logo.SizeMode = PictureBoxSizeMode.Zoom;
+        try { logo.Image = Image.FromStream(SetupProgram.OpenResource("DeathlyLogo.png")); }
+        catch (Exception ex)
+        {
+            SetupProgram.Log("WARN", "The guild logo could not be shown in the setup window.", null, ex);
+        }
+
+        var text = new Label();
+        text.Text = "Updating DeathlyLauncher...";
+        text.Font = new Font("Segoe UI Semibold", 11f);
+        text.AutoSize = true;
+        text.Location = new Point(92, 37);
+
+        Controls.Add(logo);
+        Controls.Add(text);
     }
 }

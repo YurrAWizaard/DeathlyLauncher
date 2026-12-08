@@ -1147,6 +1147,25 @@ using System.Runtime.InteropServices;
 public static class WizWindowHelper {
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GetStdHandle(int nStdHandle);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+
+    // Stops games started from here inheriting this process's output and error
+    // handles. Returns how many handles were changed.
+    public static int StopStdHandleInheritance() {
+        const uint HANDLE_FLAG_INHERIT = 1;
+        int changed = 0;
+        foreach (int id in new int[] { -11, -12 }) { // STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            IntPtr handle = GetStdHandle(id);
+            if (handle == IntPtr.Zero || handle == new IntPtr(-1)) { continue; }
+            if (SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0)) { changed++; }
+        }
+        return changed;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
@@ -1649,6 +1668,20 @@ public static class ArrangeSnap {
     }
 }
 "@
+
+# DeathlyLauncher.exe reads PowerShell's error output to the end, so it waits
+# until nothing holds that pipe open. A game started with UseShellExecute off
+# (the Steam quick start, which needs its own environment) inherited the pipe:
+# the game's Steam library wrote into it ("Setting breakpad minidump AppID"),
+# and DeathlyLauncher.exe could not exit - nor be replaced by an update - until
+# every such game had closed. Making the handles non-inheritable once, here,
+# covers every game started later. PowerShell itself still writes to them.
+try {
+    [WizWindowHelper]::StopStdHandleInheritance() | Out-Null
+} catch {
+    # Any error: this is a tidy-up, never a reason not to start.
+    Write-LogEvent -Level DEBUG -Source 'Startup' -Message "Could not stop games inheriting this launcher's error output." -ErrorRecord $_
+}
 
 # ---------- Theme ----------
 # "Deathly gold": the colours and control styles shared by the main window and
@@ -5098,12 +5131,37 @@ function Get-InstalledRevision([string]$binDir) {
 # The game and launcher keep their logs open while running, so logs are read
 # with sharing allowed rather than with Get-Content. Lines are emitted one by
 # one; callers wrap the call in @().
-function Read-SharedTextLines([string]$path) {
-    $text = $null
+#
+# Only the last $tailBytes of the file are read. Callers want the lines written
+# in the last few seconds, and the game's log is never rotated: a Steam copy's
+# WizardClient.log can grow to gigabytes, and reading it whole every poll ran
+# PowerShell out of memory (System.OutOfMemoryException from ReadToEnd).
+function Read-SharedTextLines([string]$path, [long]$tailBytes = 4MB) {
+    $lines = New-Object System.Collections.Generic.List[string]
     try {
         $stream = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
         try {
-            $text = (New-Object IO.StreamReader($stream)).ReadToEnd()
+            # The byte-order mark is only seen at the start of the file, so the
+            # encoding is worked out before seeking past it.
+            $bom = New-Object byte[] 3
+            $bomLength = $stream.Read($bom, 0, 3)
+            $encoding = [Text.Encoding]::UTF8
+            $charSize = 1
+            if ($bomLength -ge 2 -and $bom[0] -eq 0xFF -and $bom[1] -eq 0xFE) { $encoding = [Text.Encoding]::Unicode; $charSize = 2 }
+            elseif ($bomLength -ge 2 -and $bom[0] -eq 0xFE -and $bom[1] -eq 0xFF) { $encoding = [Text.Encoding]::BigEndianUnicode; $charSize = 2 }
+            $skipFirst = $false
+            if ($stream.Length -gt $tailBytes) {
+                $start = $stream.Length - $tailBytes
+                $start -= $start % $charSize
+                $stream.Seek($start, [IO.SeekOrigin]::Begin) | Out-Null
+                # Landed mid-line: that partial line is dropped.
+                $skipFirst = $true
+            } else {
+                $stream.Seek(0, [IO.SeekOrigin]::Begin) | Out-Null
+            }
+            $reader = New-Object IO.StreamReader($stream, $encoding, (-not $skipFirst))
+            if ($skipFirst) { $reader.ReadLine() | Out-Null }
+            while ($null -ne ($line = $reader.ReadLine())) { $lines.Add($line) }
         } finally {
             $stream.Dispose()
         }
@@ -5113,7 +5171,7 @@ function Read-SharedTextLines([string]$path) {
         # would bury everything else, so it stays quiet.
         return
     }
-    $text -split "`r?`n"
+    $lines
 }
 
 # Log lines written since a given moment. Game and launcher logs both start each

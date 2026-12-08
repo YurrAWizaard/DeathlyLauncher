@@ -14,7 +14,16 @@
     Nothing personal goes into it: no config.json, no accounts.
 
     Run this again after changing the launcher, the script or the logo.
+
+    -Version 1.0.1 first writes that number into DeathlyLauncher.ps1
+    ($LauncherVersion), so the build knows what it is. Releasing is then a
+    GitHub release tagged v1.0.1 with dist\DeathlyLauncher-Setup.exe attached:
+    installed copies older than that offer an Update button. Without -Version
+    the number already in DeathlyLauncher.ps1 is kept.
 #>
+param(
+    [string]$Version
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -135,11 +144,32 @@ $Csc = @('Framework64', 'Framework') |
     Select-Object -First 1
 if (-not $Csc) { throw "The C# compiler that comes with Windows (.NET Framework 4) was not found in $env:WINDIR\Microsoft.NET." }
 
-# ---------- 1. Icon ----------
-
 foreach ($needed in $LogoPath, $LauncherCs, $ScriptPath, $SetupCs) {
     if (-not (Test-Path -LiteralPath $needed)) { throw "Missing file: $needed" }
 }
+
+# ---------- 0. Version ----------
+
+# The one line "$LauncherVersion = '1.2.3'" in DeathlyLauncher.ps1.
+$VersionLinePattern = "(?m)^\`$LauncherVersion = '([^']*)'"
+$scriptText = [IO.File]::ReadAllText($ScriptPath)
+if ($scriptText -notmatch $VersionLinePattern) { throw "DeathlyLauncher.ps1 has no `$LauncherVersion = '...' line to write the version into." }
+$currentVersion = $Matches[1]
+if ($Version) {
+    $Version = $Version.Trim() -replace '^[vV]', ''
+    if ($Version -notmatch '^\d{1,9}(\.\d{1,9}){0,3}$') { throw "-Version must be a number like 1.0.1, not '$Version'." }
+    if ($Version -ne $currentVersion) {
+        # Same encoding back (UTF-8 with BOM), which Windows PowerShell 5.1 needs
+        # to read the script's non-ASCII characters correctly.
+        # "$$" is a literal "$" in a .NET replacement.
+        $scriptText = [regex]::Replace($scriptText, $VersionLinePattern, "`$`$LauncherVersion = '$Version'")
+        [IO.File]::WriteAllText($ScriptPath, $scriptText, (New-Object Text.UTF8Encoding($true)))
+    }
+    $currentVersion = $Version
+}
+Write-Host "Version: $currentVersion"
+
+# ---------- 1. Icon ----------
 $logo = [System.Drawing.Image]::FromFile($LogoPath)
 try {
     $frames = [System.Drawing.Bitmap[]]@(foreach ($size in $IconSizes) { New-IconFrame $logo $size })
@@ -170,3 +200,4 @@ $resources = @(
     "/win32icon:$IconPath" "/out:$SetupExe" @resources $SetupCs
 if ($LASTEXITCODE -ne 0) { throw "Building the setup file failed with exit code $LASTEXITCODE" }
 Write-Host "Setup file written: $SetupExe ($([int]((Get-Item $SetupExe).Length / 1KB)) KB, 4 files inside)"
+Write-Host "To release it: a GitHub release tagged v$currentVersion with that file attached."
