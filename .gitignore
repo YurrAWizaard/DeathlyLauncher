@@ -1,0 +1,11 @@
+# Built by Build-Setup.ps1
+*.exe
+dist/
+
+# Personal data a local run may leave behind
+config.json
+accounts.json
+*.log
+
+# Old copies kept locally before the code was in git
+Backup/

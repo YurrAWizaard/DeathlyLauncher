@@ -74,3 +74,7 @@ Ask in the [Deathly Wizards Discord](https://discord.gg/deathlywizards). It help
 ## Uninstall
 
 Delete the folder `%LOCALAPPDATA%\Programs\DeathlyLauncher` and the Desktop and Start menu shortcuts. To remove your saved accounts and logs as well, delete `%APPDATA%\DeathlyLauncher` and `%LOCALAPPDATA%\DeathlyLauncher`.
+
+## Making changes
+
+The source is here. See [DEVELOPMENT.md](DEVELOPMENT.md) for how it works, how to build it and how to release a new version.
