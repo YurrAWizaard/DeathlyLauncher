@@ -174,6 +174,7 @@ internal static class SetupProgram
         Log("INFO", "Setup started.", Ctx("installDir", InstallDir, "windows", WindowsVersion(), "shortcuts", shortcuts), null);
         CurrentStep = "creating the install folder";
         Directory.CreateDirectory(InstallDir);
+        DeleteOldFiles();
         for (int i = 0; i < Payload.GetLength(0); i++)
         {
             CurrentStep = "writing " + Payload[i, 0];
@@ -200,6 +201,7 @@ internal static class SetupProgram
     // Writes one embedded file. Returns its size.
     private static long WriteResource(string resource, string target, DateTime busyUntil)
     {
+        bool movedAside = false;
         while (true)
         {
             try
@@ -218,10 +220,59 @@ internal static class SetupProgram
             }
             catch (IOException)
             {
-                // In use by a launcher that is still closing: wait and try again.
+                // In use. Windows lets a running program's file be renamed, so the
+                // old one is moved out of the way once: a DeathlyLauncher.exe from
+                // 1.0.0 stays running for as long as a Steam game it started does.
+                // It is deleted at the next install.
+                if (!movedAside)
+                {
+                    movedAside = true;
+                    if (TryMoveAside(target)) { continue; }
+                }
+                // Otherwise wait for a launcher that is still closing, and try again.
                 if (DateTime.Now >= busyUntil) { throw; }
                 Application.DoEvents();
                 System.Threading.Thread.Sleep(250);
+            }
+        }
+    }
+
+    private const string OldFileSuffix = ".old";
+
+    private static bool TryMoveAside(string target)
+    {
+        try
+        {
+            if (!File.Exists(target)) { return false; }
+            string aside = target + "." + DateTime.Now.Ticks.ToString(CultureInfo.InvariantCulture) + OldFileSuffix;
+            File.Move(target, aside);
+            Log("DEBUG", "Moved a file that was in use out of the way.", Ctx("file", Path.GetFileName(target), "movedTo", Path.GetFileName(aside)), null);
+            return true;
+        }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) { throw; }
+            return false;
+        }
+    }
+
+    // Files moved aside by an earlier update, once nothing is using them.
+    private static void DeleteOldFiles()
+    {
+        string[] old;
+        try { old = Directory.GetFiles(InstallDir, "*" + OldFileSuffix, SearchOption.AllDirectories); }
+        catch (Exception e)
+        {
+            if (!(e is IOException || e is UnauthorizedAccessException)) { throw; }
+            return;
+        }
+        foreach (string file in old)
+        {
+            try { File.Delete(file); }
+            catch (Exception e)
+            {
+                // Still in use: it is tried again at the next install.
+                if (!(e is IOException || e is UnauthorizedAccessException)) { throw; }
             }
         }
     }

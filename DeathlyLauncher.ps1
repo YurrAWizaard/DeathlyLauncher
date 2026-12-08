@@ -33,7 +33,7 @@ $DiscordInviteUrl = 'https://discord.gg/deathlywizards'
 
 # This build's version. Build-Setup.ps1 -Version writes this line, and the
 # number is the GitHub release tag without its "v" (see "Launcher updates").
-$LauncherVersion = '1.0.0'
+$LauncherVersion = '1.0.1'
 
 # This week's and next week's raids and gold keys, for the Events panel. The
 # Deathly bot's staff dashboard serves this one route without a password -
