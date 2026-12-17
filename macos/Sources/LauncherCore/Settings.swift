@@ -8,6 +8,7 @@ import Glibc
 public struct LauncherSettings: Codable, Equatable, Sendable {
     public var scale: AppScale
     public var autoLoginEnabled: Bool
+    public private(set) var autoLoginRiskAcknowledged: Bool
     public var selectedAccountIDs: [UUID] {
         didSet { selectedAccountIDs = Self.uniqueIDs(selectedAccountIDs) }
     }
@@ -21,18 +22,20 @@ public struct LauncherSettings: Codable, Equatable, Sendable {
     ) {
         self.scale = scale
         self.autoLoginEnabled = autoLoginEnabled
+        self.autoLoginRiskAcknowledged = false
         self.selectedAccountIDs = Self.uniqueIDs(selectedAccountIDs)
         self.installLocations = installLocations
     }
 
     private enum CodingKeys: String, CodingKey {
-        case scale, autoLoginEnabled, selectedAccountIDs, installLocations
+        case scale, autoLoginEnabled, autoLoginRiskAcknowledged, selectedAccountIDs, installLocations
     }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         scale = try values.decode(AppScale.self, forKey: .scale)
         autoLoginEnabled = try values.decode(Bool.self, forKey: .autoLoginEnabled)
+        autoLoginRiskAcknowledged = try values.decodeIfPresent(Bool.self, forKey: .autoLoginRiskAcknowledged) ?? false
         selectedAccountIDs = Self.uniqueIDs(try values.decode([UUID].self, forKey: .selectedAccountIDs))
         let locations = try values.decode([String: URL].self, forKey: .installLocations)
         installLocations = [:]
@@ -50,9 +53,18 @@ public struct LauncherSettings: Codable, Equatable, Sendable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(scale, forKey: .scale)
         try values.encode(autoLoginEnabled, forKey: .autoLoginEnabled)
+        try values.encode(autoLoginRiskAcknowledged, forKey: .autoLoginRiskAcknowledged)
         try values.encode(selectedAccountIDs, forKey: .selectedAccountIDs)
         let locations = Dictionary(uniqueKeysWithValues: installLocations.map { ($0.key.rawValue, $0.value) })
         try values.encode(locations, forKey: .installLocations)
+    }
+
+    public mutating func setAutoLoginEnabled(_ enabled: Bool, consent: AutoLoginConsent? = nil) throws {
+        guard !enabled || autoLoginRiskAcknowledged || consent != nil else {
+            throw AccountStoreError.autoLoginConsentRequired
+        }
+        if enabled { autoLoginRiskAcknowledged = true }
+        autoLoginEnabled = enabled
     }
 
     private static func uniqueIDs(_ ids: [UUID]) -> [UUID] {

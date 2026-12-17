@@ -18,6 +18,7 @@ final class SettingsTests: XCTestCase {
         let settings = LauncherSettings()
         XCTAssertEqual(settings.scale, .system)
         XCTAssertFalse(settings.autoLoginEnabled)
+        XCTAssertFalse(settings.autoLoginRiskAcknowledged)
         XCTAssertTrue(settings.selectedAccountIDs.isEmpty)
         XCTAssertTrue(settings.installLocations.isEmpty)
         XCTAssertNil(try SettingsStore(directory: directory).load())
@@ -51,7 +52,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(try manager.attributesOfItem(atPath: storeDirectory.path)[.posixPermissions] as? Int, 0o700)
         XCTAssertEqual(try manager.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-        XCTAssertEqual(Set(document.keys), ["scale", "autoLoginEnabled", "selectedAccountIDs", "installLocations"])
+        XCTAssertEqual(Set(document.keys), [
+            "scale", "autoLoginEnabled", "autoLoginRiskAcknowledged", "selectedAccountIDs", "installLocations"
+        ])
     }
 
     func testCorruptFileSurvivesReadAndInvalidSave() throws {
@@ -76,12 +79,15 @@ final class SettingsTests: XCTestCase {
         let file = directory.appendingPathComponent("settings.json")
         let data = try JSONSerialization.data(withJSONObject: [
             "scale": 110,
-            "autoLoginEnabled": false,
+            "autoLoginEnabled": true,
             "selectedAccountIDs": [first.uuidString, second.uuidString, first.uuidString],
             "installLocations": [:]
         ])
         try data.write(to: file)
-        XCTAssertEqual(try SettingsStore(directory: directory).load()?.selectedAccountIDs, [first, second])
+        let settings = try XCTUnwrap(SettingsStore(directory: directory).load())
+        XCTAssertEqual(settings.selectedAccountIDs, [first, second])
+        XCTAssertTrue(settings.autoLoginEnabled)
+        XCTAssertFalse(settings.autoLoginRiskAcknowledged)
     }
 
     func testCredentialAndRemoteInstallLocationsAreRejected() throws {
