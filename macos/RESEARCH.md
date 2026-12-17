@@ -70,3 +70,9 @@ The [diagnostic](diagnose.sh) looks in system and user Applications and game-rel
 **Unknown.** Exact vendor metadata on current installs. Discovery checks the advertised product name against the bundle name, package type, identifier presence and executable structure. These can all be imitated. Results are candidates for Settings only. An old selection that disappears requires a new choice, even if one alternative is found. An unconventional wrapper may go undetected. No candidate authorizes execution, termination or login. EU remains an account region without an official Mac installation target. Steam is omitted.
 
 **Development.** Run `swift test --package-path macos` with Swift 5.9 or later from the repository root. The package currently builds a library. The macOS CI job runs the diagnostic fixture and Swift tests without games or accounts.
+
+## Phase 4 updater handoff
+
+**Documented.** [Sparkle 2.11.0's downloader](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Downloader/SPUDownloader.m) rejects local file URLs. The update delegate can reject an [appcast item before download](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html). The [enclosure and signature keys](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Sparkle/SUConstants.m) identify the archive signature.
+
+**Design decision.** The first HTTPS download checks size, GitHub SHA-256 and a detached Ed25519 signature against the public key in the app. Its temporary file is deleted. Sparkle downloads again only after the signed feed matches that exact signature, version, archive URL and length. Verification before extraction is mandatory. This trades bandwidth for using the supported Sparkle download mechanism without an unchecked handoff. End-to-end signed replacement is untested.
