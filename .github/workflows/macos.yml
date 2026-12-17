@@ -1,0 +1,23 @@
+name: macOS launcher tests
+on:
+  push:
+    branches: [macos-launcher]
+    paths: ['macos/**', '.github/workflows/macos.yml']
+  pull_request:
+    branches: [main]
+    paths: ['macos/**', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n macos/diagnose.sh
+      - run: python3 macos/Tests/test_diagnostic.py -v
+      - run: swift test --package-path macos
