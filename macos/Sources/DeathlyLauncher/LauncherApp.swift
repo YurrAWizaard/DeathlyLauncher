@@ -202,7 +202,13 @@ struct LauncherWindow: View {
             let height = max(400, geometry.size.height / scale)
             let layout = VStack(spacing: 0) {
                 header
+                    .background {
+                        if model.backgroundImage != nil {
+                            LauncherColor.background.opacity(0.84).padding(.horizontal, -18)
+                        }
+                    }
                 accountsCard
+                    .padding(.top, 2)
                     .padding(.bottom, 12)
                     .layoutPriority(1)
                 activityCard(height: height)
@@ -252,6 +258,7 @@ struct LauncherWindow: View {
                 Button { updater.install() } label: { Label("Update to \(version)", systemImage: "arrow.down.circle") }
                     .buttonStyle(LauncherButtonStyle(kind: .primary, theme: model.effectiveTheme))
                     .help("Download and install the signed Mac update.")
+                    .disabled(model.isLaunching || model.isClosing)
             }
             Button { model.open(LauncherModel.invite) } label: {
                 HStack(spacing: 7) {
@@ -313,21 +320,23 @@ struct LauncherWindow: View {
                 MainCheckbox(
                     title: "Select all",
                     state: model.selected.isEmpty ? .off : model.selected.count == model.selectable.count ? .on : .mixed,
-                    enabled: !model.selectable.isEmpty && model.settingsWritable,
+                    enabled: !model.selectable.isEmpty && model.settingsWritable && !model.isLaunching && !model.isClosing,
                     help: "Select every account with an available password"
                 ) { model.selectAll() }
                 Spacer()
-                Button {} label: { Label("Close games", systemImage: "xmark.circle") }
-                    .buttonStyle(LauncherButtonStyle())
-                    .disabled(true)
-                    .help(LauncherModel.closeUnavailable)
+                Button { model.sheet = .closeGames } label: {
+                    Label(model.isClosing ? "Closing…" : "Close games", systemImage: "xmark.circle")
+                }
+                .buttonStyle(LauncherButtonStyle())
+                .disabled(!model.hasRunningGames || model.isLaunching || model.isClosing)
+                .help(model.hasRunningGames ? "Close verified game sessions." : LauncherModel.closeUnavailable)
                 Button(action: model.launch) {
-                    Label(model.selected.count > 1 ? "Launch \(model.selected.count)" : "Launch", systemImage: "play.fill")
+                    Label(launchTitle, systemImage: "play.fill")
                         .frame(minWidth: 112)
                 }
-                .disabled(model.selected.isEmpty)
+                .disabled(model.launchQueue.isEmpty || model.isLaunching || model.isClosing)
                 .buttonStyle(LauncherButtonStyle(kind: .primary, theme: model.effectiveTheme))
-                .help("Show the Mac launch status in Activity.")
+                .help("Launch the selected accounts in order.")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -335,14 +344,19 @@ struct LauncherWindow: View {
         .launcherCard()
     }
 
+    private var launchTitle: String {
+        if model.isLaunching { return "Launching…" }
+        return model.launchQueue.count > 1 ? "Launch \(model.launchQueue.count)" : "Launch"
+    }
+
     private var emptyAccounts: some View {
         VStack(spacing: 7) {
-            LauncherLogo(image: model.logo, size: 96, accent: accent).opacity(0.25)
-            Text("No accounts yet").font(.system(size: 15, weight: .semibold)).padding(.top, 6)
+            LauncherLogo(image: model.logo, size: 120, accent: accent).opacity(0.25)
+            Text("No accounts yet").font(.system(size: 15, weight: .semibold)).padding(.top, 9)
             Text("Add a Wizard101 or Pirate101 account to get started.").foregroundStyle(LauncherColor.muted)
             Button("Add account") { model.sheet = .account(nil) }
                 .buttonStyle(LauncherButtonStyle(kind: .primary, theme: model.effectiveTheme))
-                .padding(.top, 5)
+                .padding(.top, 9)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
@@ -358,7 +372,7 @@ struct LauncherWindow: View {
             )) { Text("Select \(account.displayName)") }
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .disabled(status != .available || !model.settingsWritable)
+                .disabled(status != .available || !model.settingsWritable || model.isLaunching || model.isClosing)
             HStack(spacing: 10) {
                 Group {
                     if let position {
@@ -382,6 +396,9 @@ struct LauncherWindow: View {
                 Spacer()
                 badge(account.game.game)
                 badge(account.game.region)
+                if model.isRunning(account.id) {
+                    badge("Running")
+                }
                 if let status, status != .available {
                     badge(status == .missing ? "Password missing" : "Password unavailable")
                         .foregroundStyle(LauncherColor.danger)
@@ -389,7 +406,7 @@ struct LauncherWindow: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                guard status == .available, model.settingsWritable else { return }
+                guard status == .available, model.settingsWritable, !model.isLaunching, !model.isClosing else { return }
                 model.setSelected(account.id, selected: position == nil)
             }
             Menu {
@@ -414,10 +431,13 @@ struct LauncherWindow: View {
     @ViewBuilder
     private func accountActions(_ account: Account) -> some View {
         Button("Edit account") { model.sheet = .account(account) }
+            .disabled(model.isRunning(account.id) || model.isLaunching || model.isClosing)
         Button("Reveal password") { model.sheet = .password(account) }
-        Button("Close game") {}.disabled(true)
+        Button("Close game") { model.sheet = .closeGame(account) }
+            .disabled(!model.isRunning(account.id) || model.isLaunching || model.isClosing)
         Divider()
         Button("Remove account", role: .destructive) { model.sheet = .remove(account) }
+            .disabled(model.isRunning(account.id) || model.isLaunching || model.isClosing)
     }
 
     private func activityCard(height: CGFloat) -> some View {
@@ -445,7 +465,7 @@ struct LauncherWindow: View {
             .padding(.vertical, 4)
             if model.showsEvents {
                 rule
-                eventsPanel.frame(maxHeight: eventHeight)
+                eventsPanel.frame(height: eventHeight)
             }
             if model.showsActivity {
                 rule

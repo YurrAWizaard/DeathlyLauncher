@@ -34,7 +34,6 @@ public enum LogMessage: String, Sendable {
     case eventsTimedOut = "The guild events request timed out."
     case eventsInvalidResponse = "The guild events service returned an invalid response."
     case eventsRequestFailed = "The guild events request failed."
-    case macLaunchUnavailable = "Mac game launch is awaiting verification. Open the official game launcher to sign in manually."
     case discordMembershipLost = "Deathly Gold membership could not be verified. Sign in again to restore your appearance."
     case discordMembershipUnknown = "Discord membership could not be checked. Your saved appearance is still active."
     case discordCheckFailed = "Discord sign-in could not be checked."

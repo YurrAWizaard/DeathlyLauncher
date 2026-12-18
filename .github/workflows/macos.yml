@@ -53,7 +53,7 @@ jobs:
         run: |
           mkdir -p macos/dist/screenshots
           "$DEBUG_BIN/DeathlyLauncher" --capture-screenshots "$PWD/macos/dist/screenshots"
-          test "$(find macos/dist/screenshots -type f -name '*.png' -size +0 | wc -l)" -ge 12
+          test "$(find macos/dist/screenshots -type f -name '*.png' -size +0 | wc -l)" -eq 16
       - name: Report screenshot progress on failure
         if: failure() && steps.swift.outcome == 'success'
         run: |
