@@ -1,48 +1,32 @@
-# macOS launcher QA
+# macOS verification, December 18, 2026
 
-This report covers the current `macos-launcher` changes. Portable tests ran on x86-64 Linux with Swift 6.0.3 and local socket permission. The tests used synthetic data, dummy credentials and injected requests. The Apple-target compiler checks syntax only.
+Tested on Apple silicon, macOS 15.6.1, using Xcode’s Swift 6.2.4 toolchain and the installed US wrappers. The standalone Command Line Tools did not include XCTest. Selecting Xcode per command fixed that without changing system settings. The original checkout passed 49 tests. The updated app and a separate Sol QA build each passed 59 XCTest cases with zero failures. The Python diagnostic fixture passed separately. Prior phase reports are historical.
 
-## Results
+PASS applies to the scope and evidence in each row. No real game or Discord credentials were used. No account was signed into a game.
 
-| Scope | Result | Evidence |
+| Scope | Result | Evidence or remaining check |
 | --- | --- | --- |
-| Portable Swift package | PASS | 47 tests, zero failures. The suites cover install discovery, private settings, account lifecycle and ordered selection, consent and refusal, activity logging, events, Discord loopback and membership, Gold appearance, and release verification policy. |
-| Read-only install diagnostic | PASS | One synthetic fixture passed. It checks discovery, extra roots, username and path redaction, exclusion of credential and log contents, and unchanged inputs. |
-| SwiftUI source and known game-action boundary | PASS for source review | Apple-silicon debug and Intel release syntax parse passed. The password failure assigns view state, the account row's selection gesture respects credential availability and leaves its menu independent, and game and region appear as separate badges. Settings distinguishes install candidates, unavailable locations and launch verification. Launch reports the verification dependency. Close actions are disabled. |
-| Packaging and workflow configuration | PASS for static checks | Shell syntax, plist structure, workflow YAML and ignore-pattern checks passed. The workflow selects the Intel macOS 15 runner and includes native tests, a universal local app and DMG build, and a debug fixture that checks for 12 nonempty PNGs. Compiler and packaging failures produce annotations. |
-| Game discovery on installed vendor clients | NOT TESTED | Synthetic candidates passed. The current Wizard101 US and Pirate101 US bundle, runtime and process layouts require the on-Mac diagnostic. Wizard101 EU and Steam lack a verified Mac path. |
-| Interactive UI, Keychain, live Discord and events | NOT TESTED | Hosted fixture capture passed. Visual inspection, interactive behavior, browser integration, Keychain entitlements and live services still need manual checks. |
-| Signed distribution and update replacement | NOT TESTED | Release policy and feed matching passed fixture tests. Developer ID signing, notarization, Gatekeeper, native archives, Keychain continuity and a signed Sparkle upgrade across real builds require macOS verification. |
+| Game discovery, manual selection validation and remembered paths | PASS | Both installed bundles discovered. Real publisher checks accepted the correct bundles and rejected a cross-game swap. Fixtures covered missing, moved, ambiguous and malformed installs and paths with spaces and parentheses. |
+| US direct starts and multi-instance operation | PASS | Native Swift harness started two Wizard101 and two Pirate101 clients through the OEM wrappers. No credentials or account identifiers in launch arguments. See [research](RESEARCH.md). |
+| Ticked order, duplicate suppression, mixed games | PASS | XCTest verified ordered UUID filtering with duplicates, running, missing and unsupported entries. Real session harness started both games. |
+| Correct-process close | PASS | Four clients verified. Closing each in turn left all remaining clients verified. Both graceful and forced closure were observed in live probes. A dummy child process rejected an unrelated pipe marker. No Wine environment was terminated. |
+| Immediate exit, ambiguous registration, PID reuse and late handoff | PASS | Regression tests cover a failed wrapper, clean early wrapper exit, temporary missing registration, confirmed disappearance, changed birth time and conflicting clients. |
+| Real unexpected crash and automatic patch handoff | NOT TESTED | No client crash was induced and no genuine update was pending. Verify Activity and official application opening on the next required update. |
+| Installed revision and server log parsing | PASS | Local files confirmed. Tests covered bounded reads, stale data, truncation, rotation, numbered logs, conflicting versions and symlink rejection. The live Pirate probe found matching markers in numbered logs. |
+| Consistent current version on every game start | NOT TESTED | Some starts of both games had no fresh version marker. No Wizard101 server revision confirmed. The app reports unknown and leaves the client open. |
+| Manual login safety | PASS | No credential entry or retry code runs. Settings retains the warning and preference. Dummy tests cover consent and refusal. EU and Steam launch unavailable. |
+| Automated field targeting and live sign-in | NOT TESTED | No verified field or refusal interface. Login automation is disabled. The player must test live manual login. |
+| Account add, edit, remove, reveal, persistence and failures | PASS | Mock secret store tests and isolated SwiftUI fixture exercised account creation, password-preserving edit, reveal and removal. Private metadata, selection, refusal and error handling tested. |
+| Device-only Keychain on this ad-hoc build | FAIL | A unique dummy service returned missing, then write failed with OSStatus -34018 (missing entitlement). No password was saved. No weaker storage fallback. Settings supports manual start. |
+| Provisioned Keychain persistence and explicit real clipboard copy | NOT TESTED | Verify a device-only, nonsynchronizing item across lock, restart and signed upgrade. Copy must require a click. The fixture does not write to the system clipboard. |
+| Settings and safe logging | PASS | Tests covered round trip, private writes, corruption, unsafe locations, fixed log messages, retention and symlink rejection. |
+| Events and offline cache | PASS | Live public fetch returned four events without warnings. Fixture tests covered 24-hour freshness, failed requests, stale fallback, bad cache and links. |
+| Discord and Gold eligibility | PASS | Mock PKCE, real local callback socket, state, membership, denial, offline behavior, rotation and cancellation tests. Canceling during membership now prevents persisted unlock. |
+| Live Discord account and browser callback | NOT TESTED | Player sign-in needed. |
+| Visual parity and Gold | PASS | Reviewed the original 12 captures and updated 17 fixture images. Fixed collapsed Events, Settings clipping, Launch count for running accounts and header contrast. Includes 840 × 620, 720 × 480, 125% scale, Gold accent, logo and 45% background. Contrast and theme persistence tested. |
+| System menus, VoiceOver, Dock icon, other scales and full manual interaction | NOT TESTED | Packaged app opened. External System Events UI automation was denied assistive access. An in-process harness confirmed all three native window controls, but did not find the SwiftUI buttons after three attempts. Fixture images capture content and dialogs without system window chrome. |
+| GitHub and Sparkle validation | PASS | Public latest release V1.0.1 had the exact Windows installer and no Mac ZIP. Tests covered daily policy, stable asset scope, digest, Ed25519, signed feed binding and failure paths. |
+| Universal local app and DMG | PASS | Packaging verified arm64 and x86_64 executable and Sparkle components, ad-hoc signatures and disk image checksum. Build outputs are ignored. |
+| Intel hardware, notarization, distribution, signed Sparkle upgrade | NOT TESTED | Requires another machine or signed builds with provisioning and update keys. No release or tag created. |
 
-No failures remained in the portable acceptance run. See the [Phase 4 detailed report](QA-PHASE4.md) for the signature handoff and redirect boundary.
-
-## Hosted macOS results
-
-| Scope | Result | Evidence |
-| --- | --- | --- |
-| Intel macOS 15 native Swift build and tests | PASS | At `bde380f`, GitHub Actions built the SwiftUI executable and passed the Swift suite and read-only diagnostic fixture. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
-| Intel macOS 15 local app and DMG packaging | PASS | CI built and verified the universal local app and disk image, including both architecture slices for the executable and Sparkle binaries. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
-| Debug screenshots | PASS for capture | CI confirmed 12 nonempty fixture PNGs. The workflow did not retain the images for visual review. Visual inspection remains pending. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
-
-## Commands
-
-```sh
-LD_LIBRARY_PATH=/tmp/deathly-swift/lib PATH=/tmp/deathly-swift/usr/bin:$PATH swift test --package-path macos --scratch-path /tmp/deathly-qa-build
-export LD_LIBRARY_PATH=/tmp/deathly-swift/lib
-find macos/Sources macos/Tests/LauncherCoreTests -name '*.swift' -print0 | xargs -0 /tmp/deathly-swift/usr/bin/swiftc -frontend -parse -D DEBUG -target arm64-apple-macosx13.0
-find macos/Sources -name '*.swift' -print0 | xargs -0 /tmp/deathly-swift/usr/bin/swiftc -frontend -parse -target x86_64-apple-macosx13.0
-bash -n macos/diagnose.sh
-bash -n macos/build-app.sh
-python3 macos/Tests/test_diagnostic.py -v
-git diff --check
-```
-
-## Manual Mac checklist
-
-1. On Apple silicon and Intel, run `/bin/bash macos/diagnose.sh` with the official Wizard101 US and Pirate101 US clients installed. Pass a quoted absolute path for an app outside Applications. Review the redacted inventory locally before sharing it privately. Confirm vendor bundle identifiers, executables, wrapper architectures and patcher layout before any launch or close implementation.
-2. Build and open the app on supported macOS versions. Check first-run Settings, install status messages, labeled controls, keyboard and VoiceOver navigation, minimum-window scrolling, and every scale option. Run the debug capture fixture and inspect all 12 views.
-3. Use dummy accounts to add, edit and remove, persist selection order, reveal and explicitly copy passwords, and inspect missing or inaccessible credential behavior. On a signed build, verify the Keychain state across restarts, an update and lock status.
-4. Exercise the Events and Activity panels with populated, empty, stale and offline data. Confirm only valid HTTPS event links are actionable. Verify a live Discord authorization, denial, cancellation, timeout, member loss and temporary outage with a test account. Confirm Gold imagery, contrast, fallback and restore behavior.
-5. Verify signed and notarized universal app and DMG artifacts under Gatekeeper. Exercise a user-initiated update between two signed builds. Confirm app restart, unchanged credentials and game processes, and safe handling of unavailable, altered or rejected update assets.
-
-Game launch, game close, patch detection, multiple clients and automated credential delivery remain dependent on native client evidence from the diagnostic and targeted follow-up checks. The current interface supports using the official game launcher separately for manual sign-in.
+Reproduce from the repository root using [the build instructions](README.md) and `python3 macos/Tests/test_diagnostic.py -v`. Use a fresh build number for each package. Never commit screenshots, diagnostic output or build products.

@@ -2,6 +2,12 @@
 
 This inventories the Windows baseline and records the intended Mac behavior. **Same** preserves the player-visible behavior. **Adapted** preserves the purpose with a Mac-specific interaction, API, or safety check. **Left out** records an intentional omission. Steam and game-specific launch or sign-in mechanisms require evidence from the actual Mac client. This is a scope document, so inclusion here does not certify an install or a launch path.
 
+## Local Mac status, December 18, 2026
+
+The US standalone clients now launch through their installed wrappers. Ordered launches skip unavailable, duplicate and already running accounts. Account menus and the footer use verified sessions for individual and bulk close. The game updater checks newly written log data and delegates to the official app. [Research](RESEARCH.md) records process ownership and [QA](QA.md) separates fixture coverage from live evidence.
+
+The Windows login injection path remains disabled. Settings preserves the preference and risk warning. Manual launch from Settings works without a saved password. The fixture gallery covers the main panels, dialogs, both close confirmations, minimum size, scaling and custom imagery. It excludes native OS menus and traffic lights. The following matrix describes the Windows reference and design targets.
+
 ## Screens and controls
 
 | Windows surface and source | Disposition | Mac behavior |

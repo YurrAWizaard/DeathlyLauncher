@@ -1,12 +1,45 @@
 # DeathlyLauncher for macOS research
 
-Reviewed December 17, 2026. **Documented** identifies source-backed findings, with historical and Windows-only evidence called out where applicable. **Unknown** identifies gaps for testing. **Verified on this Mac** has no entries. The research host runs Linux and had no installed macOS game or wrapper to inspect.
+## Verified on Apple silicon, December 18, 2026
+
+The local diagnostic found macOS 15.6.1 (24G90) on arm64. Running an x86_64 system executable succeeded. Both embedded Wine preloaders are Intel binaries and use Rosetta on this Mac. The Swift launcher runs natively.
+
+| US standalone | Wizard101 | Pirate101 |
+| --- | --- | --- |
+| Bundle | `/Applications/Wizard101.app` | `/Applications/Pirate101.app` |
+| Bundle ID | `com.kingsisle.wizard101` | `com.codeweavers.pirate101` |
+| Native executable | `Contents/MacOS/Wizard101` | `Contents/MacOS/Pirate101` |
+| Embedded runner relative to bundle | `Contents/SharedSupport/wizard101/bin/wine` | `Contents/SharedSupport/pirate101/bin/wine` |
+| Private bottle relative to `~/Library/Application Support` | `Wizard101/Bottles/wizard101` | `Pirate101/Bottles/pirate101_64` |
+| Patcher in game directory | `Wizard101.exe` | `Pirate101.exe` |
+| Direct client below Bin | `WizardGraphicalClient.exe` | `Pirate.exe` |
+| Version and logs below Bin | `revision.dat`, `WizardClient.log` | `revision.dat`, `Logs/Captains.log`, `Logs/Captains_###.log` |
+
+Each live game directory is under its private bottle at `drive_c/ProgramData/KingsIsle Entertainment/<game>`. The bundled template also contains a patcher. The app leaves the template and installed files alone. Actual game starts can write their own runtime state and logs. No authenticated patcher-to-client handoff was observed.
+
+### Verification and dispatch
+
+Both bundles passed a Security framework check for an Apple signing chain, team `2C6PJVJ4XC` and the specific signed identifier above. Each failed the other game's requirement. Pirate101's embedded designated requirement names `com.kingsisle.pirate101`, inconsistent with its actual signed identifier. The explicit publisher and identifier requirement passed. No system security settings were changed. Discovery only offers candidates. Launch rechecks publisher identity and requires the observed embedded runner and private client for direct dispatch.
+
+Inspection of the installed Wine scripts and live tests confirmed the argument array in [GameLaunch.swift](Sources/LauncherCore/GameLaunch.swift). Supply the absolute private bottle, private scope, `--no-update`, the guest Bin path for `--workdir`, and the full guest client path for `--cx-app`. After the separator, pass the US server, port 12000 and English language using the Windows flags. The native working directory is the host Bin. A manual launch sends no account fields. EU and Steam remain unavailable.
+
+### Ownership, updates and login
+
+The waiting wrapper is a Wine helper. AppKit registers the PE basename as a separate application reparented to PID 1 with no bundle identifier or reliable launch date. The kernel image may resolve to the vendor preloader or a temporary hard link. Comparing device and inode handled both. A launch-specific empty stdin pipe survived reparenting in both games. The launcher retains its read end and checks the child's inherited pipe handle, effective user, PE name, Wine temporary directory, preloader, PID and kernel birth time. It repeats verification before requesting termination and before any force quit after ten seconds. A test with two clients of each game closed each individually while confirming that every remaining session stayed verified. A fresh launcher process cannot claim old sessions.
+
+Both revision files were short text records. Numbered Pirate logs contained matching server revisions during a multi-client probe. Several short starts of each game produced no new marker. Never infer a mismatch from missing data. During the first ten seconds after registration the app reads up to 256 KiB per matching file per poll, excludes previously seen bytes and rejects conflicting revisions. It skips decisions when another client shares the log. No real pending patch was available to verify an update. The official application handles all patching.
+
+The Windows notes document lockout during forced keyboard input and suspicious-login warnings even with targeted window messages. An owned Wine process does not identify an active password field or reveal whether the server refused a login. No supported integration establishing those facts was observed. Automated entry is unavailable, including after saving the preference. Any future integration would need verified fields, focus checks, refusal detection and one-attempt limits before handling credentials.
+
+## Earlier research, December 17, 2026
+
+The following source review and open questions predate the Mac probes above. Use the local evidence above for these two installed versions.
 
 ## Collecting evidence on a Mac
 
 From the root of this branch, run `/bin/bash macos/diagnose.sh`. For a nonstandard installation, append the absolute path to the app or its containing directory as one quoted argument. Review the terminal output before sharing it privately. Do not check it into Git or post it to the PR.
 
-The [diagnostic](diagnose.sh) looks in system and user Applications and game-related Application Support directories. These are search roots, not claims about installed paths. It reports OS and architecture, selected bundle metadata, recognized filenames and paths with unfamiliar components masked. It never runs a game, requests privileges, reads log contents, inspects process arguments or sends data. Missing entries can mean a renamed app, nonstandard search root or limited access. The output cannot establish the correct launch command, successful sign-in or support for concurrent clients. Wait for the inventory before implementing launch code. Request targeted follow-up evidence where needed.
+The [diagnostic](diagnose.sh) looks in system and user Applications and game-related Application Support directories. These are search roots, not claims about installed paths. It reports OS and architecture, selected bundle metadata, recognized filenames and paths with unfamiliar components masked. It never runs a game, requests privileges, reads log contents, inspects process arguments or sends data. Missing entries can mean a renamed app, nonstandard search root or limited access. The output cannot establish the correct launch command, successful sign-in or support for concurrent clients. The local tests above used this inventory to guide targeted verification.
 
 ## Game and wrapper availability
 

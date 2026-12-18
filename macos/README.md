@@ -2,9 +2,13 @@
 
 DeathlyLauncher is a fan-made launcher for Wizard101 and Pirate101. It is unaffiliated with KingsIsle Entertainment. The macOS build targets macOS 13 Ventura or later on Intel and Apple silicon. Install each game separately.
 
-## Current limitations
+## Launching games
 
-This is a development branch. No Mac release has been published. The app can manage accounts, settings, guild events and themes. Launch, automatic sign-in, game patch detection and closing games are unavailable until the installed Mac wrappers are verified. The Launch action reports this in Activity. Wizard101 EU and the Steam version have no supported Mac install target. Run `/bin/bash macos/diagnose.sh` on a Mac and review the output privately as described in [RESEARCH.md](RESEARCH.md).
+This development build supports the tested US standalone Wizard101 and Pirate101 wrappers. Install each official app separately and complete its initial setup first. Apple silicon requires Rosetta for the tested Intel Wine runtimes. See [the verified layouts](RESEARCH.md). EU and Steam launch remain unavailable.
+
+In Settings, use the detected application or browse to the installed bundle and save. **Open for manual sign-in** starts a game without a saved account, including on local builds without Keychain entitlements. With saved accounts, tick accounts in launch order and choose Launch. Sign in manually in each game. The auto-login preference cannot send credentials in this build.
+
+Activity reports startup, unexpected exits and version checks. A confirmed revision mismatch closes only the newly verified game and opens the official updater. If no revision appears and the game requests an update, close it and open the official app yourself. DeathlyLauncher never patches game files. Close game and Close games apply only to sessions verified during this run. If a client cannot be identified safely, close it yourself and restart DeathlyLauncher before retrying.
 
 ## Install and use after a signed release
 
@@ -19,6 +23,7 @@ Keep Gatekeeper and System Integrity Protection enabled. Use a signed and notari
 Use a Mac with Xcode and its command-line tools selected, and run these commands from the repository root.
 
 ```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 xcrun swift test --package-path macos
 ./macos/build-app.sh local 0.0.0 1
 open macos/dist/local-v0.0.0-1/DeathlyLauncher.app
