@@ -11,7 +11,7 @@ This report covers the current `macos-launcher` changes. Portable tests ran on x
 | SwiftUI source and known game-action boundary | PASS for source review | Apple-silicon debug and Intel release syntax parse passed. The password failure assigns view state, the account row's selection gesture respects credential availability and leaves its menu independent, and game and region appear as separate badges. Settings distinguishes install candidates, unavailable locations and launch verification. Launch reports the verification dependency. Close actions are disabled. |
 | Packaging and workflow configuration | PASS for static checks | Shell syntax, plist structure, workflow YAML and ignore-pattern checks passed. The workflow selects the Intel macOS 15 runner and includes native tests, a universal local app and DMG build, and a debug fixture that checks for 12 nonempty PNGs. Compiler and packaging failures produce annotations. |
 | Game discovery on installed vendor clients | NOT TESTED | Synthetic candidates passed. The current Wizard101 US and Pirate101 US bundle, runtime and process layouts require the on-Mac diagnostic. Wizard101 EU and Steam lack a verified Mac path. |
-| Native UI, Keychain, live Discord and events | NOT TESTED | Linux cannot validate SwiftUI runtime, browser integration, Keychain entitlements or the live services. |
+| Interactive UI, Keychain, live Discord and events | NOT TESTED | Hosted fixture capture passed. Visual inspection, interactive behavior, browser integration, Keychain entitlements and live services still need manual checks. |
 | Signed distribution and update replacement | NOT TESTED | Release policy and feed matching passed fixture tests. Developer ID signing, notarization, Gatekeeper, native archives, Keychain continuity and a signed Sparkle upgrade across real builds require macOS verification. |
 
 No failures remained in the portable acceptance run. See the [Phase 4 detailed report](QA-PHASE4.md) for the signature handoff and redirect boundary.
@@ -20,9 +20,9 @@ No failures remained in the portable acceptance run. See the [Phase 4 detailed r
 
 | Scope | Result | Evidence |
 | --- | --- | --- |
-| Intel macOS 15 native Swift build and tests | PASS | GitHub Actions built SwiftUI and passed the Swift suite and read-only diagnostic fixture on the Intel runner. [Run 50232161229](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229) |
-| Intel macOS 15 local app and DMG packaging | PASS | The rerun produced the local app and verified the disk image. The script verified both architecture slices for the executable and embedded Sparkle binaries. The earlier attempt stopped at the incorrect `lipo -verify_arch` argument order. [Successful rerun](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229), [Earlier failure](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889) |
-| Debug screenshots | FAIL on the recorded run. Revised capture NOT TESTED | Screenshot capture timed out. The revised debug entry renders the 12 fixture views in a separate AppKit hosting window without waiting on the main SwiftUI scene or sheets. CI builds the debug executable and invokes it directly. Apple-target source parsing and workflow checks passed. [Run 50232161229](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229) |
+| Intel macOS 15 native Swift build and tests | PASS | At `bde380f`, GitHub Actions built the SwiftUI executable and passed the Swift suite and read-only diagnostic fixture. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
+| Intel macOS 15 local app and DMG packaging | PASS | CI built and verified the universal local app and disk image, including both architecture slices for the executable and Sparkle binaries. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
+| Debug screenshots | PASS for capture | CI confirmed 12 nonempty fixture PNGs. The workflow did not retain the images for visual review. Visual inspection remains pending. [Run 50233187292](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50233187292) |
 
 ## Commands
 
