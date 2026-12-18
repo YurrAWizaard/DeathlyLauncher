@@ -422,7 +422,19 @@ final class LauncherModel: ObservableObject {
                         case .existing:
                             report("Close the existing Wizard101 launcher or client before starting automatic sign-in.", .warning)
                             continue
-                        case .unverified, .stopped:
+                        case .focus:
+                            report("Wizard101 did not stay in front. No credentials sent. Use Reveal password.", .warning)
+                            continue
+                        case .keychain:
+                            report("Could not prepare saved credentials. Check Keychain access using Reveal password.", .warning)
+                            continue
+                        case .logUnavailable:
+                            report("Cannot monitor the official launcher's login result. Sign in manually.", .warning)
+                            continue
+                        case .unverified:
+                            report("Wizard101 process or helper verification failed. No credentials sent.", .warning)
+                            continue
+                        case .stopped:
                             report("Could not verify the focused Wizard101 form. Sign in manually using Reveal password.", .warning)
                             continue
                         case .refused:

@@ -36,3 +36,13 @@ PASS applies to the scope and evidence in each row. No real game or Discord cred
 | Intel hardware, notarization, distribution, signed Sparkle upgrade | NOT TESTED | Requires another machine or signed builds with provisioning and update keys. No release or tag created. |
 
 Reproduce from the repository root using [the build instructions](README.md) and `python3 macos/Tests/test_diagnostic.py -v`. Use a fresh build number for each package. Never commit screenshots, diagnostic output or build products.
+
+## Build 10
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| Swift tests and independent build | PASS | Both runs passed 73 tests. New cases check delayed activation, one handoff request, focus loss and stopped helpers. |
+| Official form readiness | PASS | Closed input pipe reached READY then stopped. No credentials were sent. |
+| Build 9 foreground check | FAIL | Native process inactive in three samples despite Wine readiness. |
+| Universal local package | PASS | Both architectures, strict signature verification, matching helper digest and verified DMG. |
+| Build 10 foreground handoff and live login | NOT TESTED | Existing launcher blocked a new run. Close it before testing. Check Activity for the specific stop reason. |

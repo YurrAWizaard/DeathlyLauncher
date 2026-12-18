@@ -15,6 +15,23 @@ enum WizardLoginPacket {
     }
 }
 
+// Wine may announce a stable form before AppKit registers its foreground app.
+// Wait only during startup. Never reacquire focus after losing it.
+struct WizardStartup {
+    enum Step { case wait, handoff, ready, stop }
+    private var requested = false
+    private var finished = false
+
+    mutating func advance(active: Bool, launcherFront: Bool, helperWaiting: Bool) -> Step {
+        guard !finished, helperWaiting else { finished = true; return .stop }
+        if active { finished = true; return .ready }
+        guard launcherFront else { finished = true; return .stop }
+        if requested { return .wait }
+        requested = true
+        return .handoff
+    }
+}
+
 #if os(macOS)
 import AppKit
 import CryptoKit
@@ -22,7 +39,7 @@ import CryptoKit
 @MainActor
 public enum WizardLogin {
     public enum Outcome {
-        case manual, existing, unverified, stopped, refused, unknown, accepted, running(GameSession)
+        case manual, existing, unverified, stopped, focus, keychain, logUnavailable, refused, unknown, accepted, running(GameSession)
     }
 
     private static let patcherName = "WizardLauncher.exe"
@@ -107,22 +124,48 @@ public enum WizardLogin {
         }), ready == "DLREADYA" || ready == "DLREADYB" else { return .stopped }
         guard patchers.count == 1, let app = patchers.first,
               let identity = GameSession.inspect(app, plan, expected: patcherName) else { return .unverified }
-        func owned() -> Bool {
-            guard patchers.count == 1, enabled(), !Task.isCancelled, app.isActive,
-                  wrapper.isRunning, let current = GameSession.inspect(app, plan, expected: patcherName)
-            else { return false }
+        func waiting() -> Bool {
+            var fd = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            return wrapper.isRunning && poll(&fd, 1, 0) == 0
+        }
+        func registered() -> Bool {
+            guard patchers.count == 1, enabled(), !Task.isCancelled, waiting(),
+                  let current = GameSession.inspect(app, plan, expected: patcherName) else { return false }
             return current.matches(plan, since: since, expected: patcherName) &&
                 current.isSameRegistration(as: identity)
         }
-        guard owned(), helperURL == helper else { return .unverified }
+        let workspace = NSWorkspace.shared
+        func foreground() -> Bool {
+            app.isActive && workspace.frontmostApplication?.processIdentifier == identity.pid
+        }
+        var startup = WizardStartup()
+        let deadline = ContinuousClock.now + .seconds(4)
+        startupLoop: while ContinuousClock.now < deadline {
+            guard registered() else { return .unverified }
+            let launcherFront = NSApp.isActive && workspace.frontmostApplication?.processIdentifier == getpid()
+            switch startup.advance(active: foreground(), launcherFront: launcherFront, helperWaiting: waiting()) {
+            case .stop: return .focus
+            case .ready: break startupLoop
+            case .handoff:
+                // One cooperative opening request from the still-active launcher.
+                // No forced focus, retries, or requests after credential access.
+                if #available(macOS 14, *) { NSApp.yieldActivation(to: app) }
+                _ = app.activate(options: [])
+            case .wait: break
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        func owned() -> Bool { registered() && foreground() }
+        guard owned() else { return .focus }
+        guard helperURL == helper else { return .unverified }
         let bank = ready == "DLREADYA" ? "BankA" : "BankB"
         let log = root.appendingPathComponent("PatchClient/\(bank)/WizardLauncher.Log.txt")
-        guard log.path == log.resolvingSymlinksInPath().path,
-              let password = try? await Task.detached(operation: { try store.revealPassword(for: account.id) }).value,
-              var packet = WizardLoginPacket.make(username: account.username, password: password) else { return .stopped }
+        guard log.path == log.resolvingSymlinksInPath().path else { return .logUnavailable }
+        guard let password = try? await Task.detached(operation: { try store.revealPassword(for: account.id) }).value,
+              var packet = WizardLoginPacket.make(username: account.username, password: password) else { return .keychain }
         defer { packet.resetBytes(in: 0..<packet.count) }
-        guard owned(),
-              let reply = WizardLoginReply(log: log) else { return .stopped }
+        guard owned() else { return .focus }
+        guard let reply = WizardLoginReply(log: log) else { return .logUnavailable }
         do {
             try store.reserveWizardLogin(account)
             guard owned() else { return .unknown }

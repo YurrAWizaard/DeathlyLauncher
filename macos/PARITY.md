@@ -696,3 +696,5 @@ The disposition on each row applies to the behavior or message outcome. Follow t
 | [201](../Build-Setup.ps1#L201) | Left out | <code>if ($LASTEXITCODE -ne 0) { throw "Building the setup file failed with exit code $LASTEXITCODE" }</code> |
 | [202](../Build-Setup.ps1#L202) | Left out | <code>Write-Host "Setup file written: $SetupExe ($([int]((Get-Item $SetupExe).Length / 1KB)) KB, 4 files inside)"</code> |
 | [203](../Build-Setup.ps1#L203) | Left out | <code>Write-Host "To release it: a GitHub release tagged v$currentVersion with that file attached."</code> |
+
+Build 10 requests normal macOS activation once during startup. Switching to another application stops the attempt. Activity distinguishes foreground, identity, credential preparation and result monitoring failures.

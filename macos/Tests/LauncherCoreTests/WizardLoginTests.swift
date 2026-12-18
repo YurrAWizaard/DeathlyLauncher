@@ -3,6 +3,22 @@ import XCTest
 @testable import LauncherCore
 
 final class WizardLoginTests: XCTestCase {
+    func testCooperativeStartupOnlyOnce() {
+        var startup = WizardStartup()
+        XCTAssertEqual(startup.advance(active: false, launcherFront: true, helperWaiting: true), .handoff)
+        XCTAssertEqual(startup.advance(active: false, launcherFront: true, helperWaiting: true), .wait)
+        XCTAssertEqual(startup.advance(active: true, launcherFront: false, helperWaiting: true), .ready)
+        XCTAssertEqual(startup.advance(active: false, launcherFront: true, helperWaiting: true), .stop)
+    }
+
+    func testStartupNeverTakesFocusFromAnotherAppOrResumesAfterStop() {
+        for waiting in [true, false] {
+            var startup = WizardStartup()
+            XCTAssertEqual(startup.advance(active: false, launcherFront: !waiting, helperWaiting: waiting), .stop)
+            XCTAssertEqual(startup.advance(active: true, launcherFront: false, helperWaiting: true), .stop)
+        }
+    }
+
     func testStalePreferenceDoesNotAuthorizeSubmission() throws {
         let raw = Data(#"{"scale":0,"selectedAccountIDs":[],"installLocations":{},"autoLoginEnabled":true,"autoLoginRiskAcknowledged":true}"#.utf8)
         var settings = try JSONDecoder().decode(LauncherSettings.self, from: raw)
