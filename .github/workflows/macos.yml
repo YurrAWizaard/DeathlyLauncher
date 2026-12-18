@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   core:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -20,4 +20,33 @@ jobs:
           persist-credentials: false
       - run: bash -n macos/diagnose.sh
       - run: python3 macos/Tests/test_diagnostic.py -v
-      - run: swift test --package-path macos
+      - name: Build SwiftUI and run the Swift suite
+        shell: bash
+        run: |
+          swift test --package-path macos 2>&1 | tee "$RUNNER_TEMP/swift.log"
+      - name: Report Swift errors
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/swift.log"; then
+            grep -E 'error:|failed \(' "$RUNNER_TEMP/swift.log" | head -25 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+          fi
+      - name: Build and verify universal app and disk image
+        shell: bash
+        run: |
+          ./macos/build-app.sh local 0.0.0 1 2>&1 | tee "$RUNNER_TEMP/package.log"
+      - name: Report packaging errors
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/package.log"; then
+            tail -10 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+          fi
+      - name: Exercise debug screens with isolated fixtures
+        timeout-minutes: 3
+        run: |
+          mkdir -p macos/dist/screenshots
+          swift run --package-path macos DeathlyLauncher --capture-screenshots "$PWD/macos/dist/screenshots"
+          test "$(find macos/dist/screenshots -type f -name '*.png' -size +0 | wc -l)" -ge 12

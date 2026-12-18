@@ -1,0 +1,78 @@
+# DeathlyLauncher for macOS
+
+DeathlyLauncher is a fan-made launcher for Wizard101 and Pirate101. It is unaffiliated with KingsIsle Entertainment. The macOS build targets macOS 13 Ventura or later on Intel and Apple silicon. Install each game separately.
+
+## Current limitations
+
+This is a development branch. No Mac release has been published. The app can manage accounts, settings, guild events and themes. Launch, automatic sign-in, game patch detection and closing games are unavailable until the installed Mac wrappers are verified. The Launch action reports this in Activity. Wizard101 EU and the Steam version have no supported Mac install target. Run `/bin/bash macos/diagnose.sh` on a Mac and review the output privately as described in [RESEARCH.md](RESEARCH.md).
+
+## Install and use after a signed release
+
+1. Open `DeathlyLauncher-macOS.dmg` from the project's GitHub release and drag the app to Applications. If Applications requires administrator access, copy the app to your own `~/Applications` directory in Finder.
+2. Open DeathlyLauncher from the copied location. In Settings, select the installed official Wizard101 or Pirate101 app.
+3. Open the selected game and sign in through the official game client. The launcher can keep account metadata locally and store passwords in the macOS Data Protection Keychain. Re-enter passwords for any accounts previously saved on Windows.
+
+Keep Gatekeeper and System Integrity Protection enabled. Use a signed and notarized release for installation. See the [compatibility notes](RESEARCH.md) and [platform parity matrix](PARITY.md) for supported paths and current limitations.
+
+## Build and test locally
+
+Use a Mac with Xcode and its command-line tools selected, and run these commands from the repository root.
+
+```sh
+xcrun swift test --package-path macos
+./macos/build-app.sh local 0.0.0 1
+open macos/dist/local-v0.0.0-1/DeathlyLauncher.app
+```
+
+The local build produces an app and a disk image for testing. It uses an ad-hoc signature. Use it for development on the build Mac. It omits the release provisioning profile and Sparkle feed credentials, so Data Protection Keychain operations may be unavailable and update installation is disabled. To test password persistence across app replacements or to exercise the updater, use Developer ID builds made with the same bundle identifier and team.
+
+### Capture screenshots
+
+Run the debug executable from a logged-in macOS graphical session. Screenshot mode displays fixture data, writes PNGs to an absolute directory, and exits.
+
+```sh
+mkdir -p "$PWD/macos/dist/screenshots"
+xcrun swift run --package-path macos DeathlyLauncher --capture-screenshots "$PWD/macos/dist/screenshots"
+```
+
+## Build a release
+
+Build both platforms from the source for one stable `vX.Y.Z` tag. Choose an integer build number greater than the previous Mac release's `CFBundleVersion`. Keep the bundle identifier `com.deathlylauncher.macos`, Developer ID team, and Sparkle key stable across releases.
+
+Before packaging, install the Developer ID Application certificate and private key in the release Keychain. Register the explicit Mac app ID in the Apple Developer account and obtain its Developer ID provisioning profile. The profile must authorize the app identifier and its Keychain access group. The script embeds that profile and signs the app with the matching application identifier, team identifier, and a single app-specific group. Store Apple notarization credentials in a `notarytool` Keychain profile. [Apple provisioning profile guide](https://developer.apple.com/documentation/technotes/tn3125-inside-code-signing-provisioning-profiles) · [Apple notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/)
+
+Resolve the Swift package, then provision the Sparkle signing key once, or import the existing release key to the release Keychain. Keep the private key recoverable in secure storage.
+
+```sh
+xcrun swift package --package-path macos resolve
+sparkle_tools="$PWD/macos/.build/artifacts/sparkle/Sparkle/bin"
+"$sparkle_tools/generate_keys" --account deathlylauncher
+```
+
+Set the certificate name, provisioning profile path, and stored notarization profile name for your release machine. The Sparkle value passed to the build is the **public** key. Replace the example version and build number with the release values.
+
+```sh
+export DEATHLY_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)'
+export DEATHLY_PROVISIONING_PROFILE='/absolute/path/to/DeathlyLauncher.provisionprofile'
+export DEATHLY_NOTARY_PROFILE='deathlylauncher-notary'
+export DEATHLY_SPARKLE_PUBLIC_KEY="$("$sparkle_tools/generate_keys" --account deathlylauncher -p)"
+./macos/build-app.sh release 1.2.3 123
+```
+
+The script builds both architecture slices, signs the embedded Sparkle components and app with the hardened runtime, and notarizes and staples the app and DMG. It packages the stapled app in the update ZIP, then signs the ZIP and appcast with the Sparkle key. The release artifacts are in `macos/dist/release-v1.2.3-123/` for the example above. Keep build output, certificates, profiles, signing keys, and notary credentials out of git. [Sparkle publishing guide](https://sparkle-project.org/documentation/publishing/)
+
+### Publish the shared release
+
+Build the Windows installer using the [Windows release instructions](../DEVELOPMENT.md#releasing-an-update). Upload all five assets to the same draft GitHub release.
+
+| Asset | Purpose |
+| --- | --- |
+| `DeathlyLauncher-Setup.exe` | Windows installer and updater asset |
+| `DeathlyLauncher-macOS.dmg` | Mac installation from Finder |
+| `DeathlyLauncher-macOS.zip` | Sparkle update archive |
+| `DeathlyLauncher-macOS.zip.sig` | Detached Base64 EdDSA signature for the exact ZIP bytes |
+| `DeathlyLauncher-macOS.xml` | Signed Sparkle appcast bound to the Mac bundle identifier |
+
+The appcast references the tag-specific ZIP and is served through GitHub's latest-download URL. Leave the signed feed and archive byte-for-byte intact. Before marking the release latest, verify the asset names, both platform versions, Apple notarization and Sparkle signatures. Ensure the uploaded ZIP has GitHub's `sha256:` asset digest. Test a clean Mac installation and a user-initiated upgrade from the previous signed build in a user-writable Applications directory. Verify saved account passwords remain available after the upgrade, and run on both Intel and Apple silicon. Keep Mac-only test releases marked prerelease so Windows clients continue to see the shared stable release.
+
+The launcher checks GitHub for a newer Mac release at most daily. Download and installation require user action. The launcher requires GitHub's ZIP size and SHA-256, a valid detached EdDSA signature, and a signed Sparkle feed before installation. The initial download is discarded. Sparkle downloads the ZIP again over HTTPS with the same verified Ed25519 signature required in its signed feed. This uses twice the archive bandwidth. Sparkle verifies the update before extraction and validates the appcast's bundle identifier. If verification fails, use the release page to get a signed and notarized manual installer.

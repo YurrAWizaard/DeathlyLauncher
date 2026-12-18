@@ -26,3 +26,7 @@ diagnostic*
 accounts.json
 config.json
 gold.json
+*.provisionprofile
+*.pfx
+*.der
+*.keychain-db
