@@ -16,6 +16,7 @@ Required release environment variables:
   DEATHLY_NOTARY_PROFILE   Stored notarytool Keychain profile name
   DEATHLY_SPARKLE_PUBLIC_KEY   Base64 EdDSA public key from generate_keys -p
 Optional:
+  DEATHLY_ZIG              path to Zig 0.13.0 for the experimental Wizard101 login helper
   DEATHLY_SPARKLE_ACCOUNT   Sparkle signing Keychain account (default: deathlylauncher)
 HELP
 }
@@ -100,6 +101,14 @@ plutil -replace CFBundleShortVersionString -string "$version" "$info"
 plutil -replace CFBundleVersion -string "$build_number" "$info"
 if [[ "$mode" == local ]]; then
     plutil -insert DLUseLocalDeviceKeychain -bool YES "$info"
+fi
+if [[ -n "${DEATHLY_ZIG:-}" ]]; then
+    [[ "$("$DEATHLY_ZIG" version)" == "0.13.0" ]] || fail "Wizard login requires Zig 0.13.0."
+    helper="$resources/WizardLogin.exe"
+    "$DEATHLY_ZIG" cc -target x86_64-windows-gnu -Os -s -Wall -Wextra -Werror \
+        "$package_dir/Tools/WizardLogin.c" -luser32 -o "$helper"
+    digest="$(shasum -a 256 "$helper" | awk '{print $1}')"
+    plutil -insert DLWizardLoginSHA256 -string "$digest" "$info"
 fi
 cp "$repo_dir/Assets/DeathlyLogo.png" "$resources/DeathlyLogo.png"
 iconset="$work_dir/DeathlyLauncher.iconset"
