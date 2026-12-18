@@ -25,6 +25,8 @@ jobs:
         shell: bash
         run: |
           swift test --package-path macos 2>&1 | tee "$RUNNER_TEMP/swift.log"
+          swift build --package-path macos --product DeathlyLauncher 2>&1 | tee -a "$RUNNER_TEMP/swift.log"
+          echo "DEBUG_BIN=$(swift build --package-path macos --show-bin-path)" >> "$GITHUB_ENV"
       - name: Report Swift errors
         if: failure()
         run: |
@@ -50,5 +52,9 @@ jobs:
         timeout-minutes: 3
         run: |
           mkdir -p macos/dist/screenshots
-          swift run --package-path macos DeathlyLauncher --capture-screenshots "$PWD/macos/dist/screenshots"
+          "$DEBUG_BIN/DeathlyLauncher" --capture-screenshots "$PWD/macos/dist/screenshots"
           test "$(find macos/dist/screenshots -type f -name '*.png' -size +0 | wc -l)" -ge 12
+      - name: Report screenshot progress on failure
+        if: failure() && steps.swift.outcome == 'success'
+        run: |
+          echo "::notice::Captured $(find macos/dist/screenshots -name '*.png' | wc -l) fixture screens."

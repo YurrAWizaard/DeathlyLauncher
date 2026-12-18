@@ -5,8 +5,26 @@ import SwiftUI
 
 @main
 @MainActor
+enum LauncherEntry {
+    static func main() {
+        #if DEBUG
+        if let output = DeathlyLauncherApp.screenshotDirectory {
+            let application = NSApplication.shared
+            application.setActivationPolicy(.accessory)
+            Task { @MainActor in
+                await captureScreenshots(LauncherModel(screenshots: output), at: output)
+            }
+            application.run()
+            exit(1)
+        }
+        #endif
+        DeathlyLauncherApp.main()
+    }
+}
+
+@MainActor
 struct DeathlyLauncherApp: App {
-    @StateObject private var model = LauncherModel(screenshots: Self.screenshotDirectory)
+    @StateObject private var model = LauncherModel()
     @StateObject private var updater = LauncherUpdater()
 
     var body: some Scene {
@@ -21,11 +39,6 @@ struct DeathlyLauncherApp: App {
                 .onChange(of: updater.message) { message in
                     if let message { model.reportUpdate(message) }
                 }
-                #if DEBUG
-                .task {
-                    if let output = model.screenshots { await captureScreenshots(model, at: output) }
-                }
-                #endif
         }
         .defaultSize(width: 840, height: 620)
         .windowStyle(.hiddenTitleBar)
@@ -43,7 +56,7 @@ struct DeathlyLauncherApp: App {
         }
     }
 
-    private static var screenshotDirectory: URL? {
+    static var screenshotDirectory: URL? {
         let arguments = CommandLine.arguments
         guard let flag = arguments.firstIndex(of: "--capture-screenshots") else { return nil }
         #if DEBUG

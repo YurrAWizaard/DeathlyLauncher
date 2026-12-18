@@ -14,15 +14,15 @@ This report covers the current `macos-launcher` changes. Portable tests ran on x
 | Native UI, Keychain, live Discord and events | NOT TESTED | Linux cannot validate SwiftUI runtime, browser integration, Keychain entitlements or the live services. |
 | Signed distribution and update replacement | NOT TESTED | Release policy and feed matching passed fixture tests. Developer ID signing, notarization, Gatekeeper, native archives, Keychain continuity and a signed Sparkle upgrade across real builds require macOS verification. |
 
-No failures remained in the portable acceptance run. The earlier macOS-15 core workflow predates the current app, DMG and screenshot steps. See the [Phase 4 detailed report](QA-PHASE4.md) for the signature handoff and redirect boundary.
+No failures remained in the portable acceptance run. See the [Phase 4 detailed report](QA-PHASE4.md) for the signature handoff and redirect boundary.
 
 ## Hosted macOS results
 
 | Scope | Result | Evidence |
 | --- | --- | --- |
-| Intel macOS 15 native Swift build and tests | PASS | GitHub Actions built SwiftUI and passed the Swift suite and diagnostic fixture on the Intel runner. [Run 50231577889](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889) |
-| Intel macOS 15 local app and DMG packaging | FAIL on the recorded run | Packaging stopped because the executable path followed `lipo -verify_arch`. All four architecture checks now pass the input before the flag, as Apple documents. The corrected invocation passed a synthetic universal-object check with LLVM lipo on Linux. Native packaging after the fix remains unverified. [Run 50231577889](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889), [Xcode lipo manual](https://keith.github.io/xcode-man-pages/lipo.1.html) |
-| Debug screenshots | NOT TESTED on the recorded run | Packaging failure skipped capture. The revised workflow runs capture when Swift tests pass, even after a packaging failure. |
+| Intel macOS 15 native Swift build and tests | PASS | GitHub Actions built SwiftUI and passed the Swift suite and read-only diagnostic fixture on the Intel runner. [Run 50232161229](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229) |
+| Intel macOS 15 local app and DMG packaging | PASS | The rerun produced the local app and verified the disk image. The script verified both architecture slices for the executable and embedded Sparkle binaries. The earlier attempt stopped at the incorrect `lipo -verify_arch` argument order. [Successful rerun](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229), [Earlier failure](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889) |
+| Debug screenshots | FAIL on the recorded run. Revised capture NOT TESTED | Screenshot capture timed out. The revised debug entry renders the 12 fixture views in a separate AppKit hosting window without waiting on the main SwiftUI scene or sheets. CI builds the debug executable and invokes it directly. Apple-target source parsing and workflow checks passed. [Run 50232161229](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50232161229) |
 
 ## Commands
 

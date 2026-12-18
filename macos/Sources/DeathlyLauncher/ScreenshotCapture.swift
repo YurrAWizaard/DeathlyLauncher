@@ -6,29 +6,26 @@ import SwiftUI
 func captureScreenshots(_ model: LauncherModel, at output: URL) async {
     do {
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        try await waitForCapture()
-        guard let launcher = NSApp.windows.first(where: { $0.isVisible && $0.title == "DeathlyLauncher" })
-                ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
-            throw CocoaError(.fileReadUnknown)
-        }
+        await model.start()
+        let updater = LauncherUpdater()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 620),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.isReleasedWhenClosed = false
 
         func save(_ name: String, _ destination: LauncherSheet? = nil) async throws {
-            if model.sheet != nil {
-                model.sheet = nil
-                try await waitForCapture()
-            }
-            model.sheet = destination
-            try await waitForCapture()
-            let window: NSWindow
-            if destination != nil {
-                guard let sheet = launcher.attachedSheet else { throw CocoaError(.fileReadUnknown) }
-                window = sheet
+            let content: AnyView
+            if let destination {
+                content = AnyView(LauncherDialogs(model: model, destination: destination))
             } else {
-                window = launcher
+                content = AnyView(LauncherWindow(model: model, updater: updater).frame(width: 840, height: 620))
             }
-            guard let view = window.contentView else { throw CocoaError(.fileReadUnknown) }
+            let view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
+            window.contentView = view
+            window.setContentSize(view.fittingSize)
+            window.orderFrontRegardless()
+            try await Task.sleep(for: .milliseconds(300))
+            window.displayIfNeeded()
             view.layoutSubtreeIfNeeded()
             guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                 throw CocoaError(.fileReadUnknown)
@@ -60,15 +57,11 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         try await save("11-deathly-gold-appearance", .gold)
         try await save("12-auto-login-warning", .autoLogin)
         try? FileManager.default.removeItem(at: model.directory)
-        NSApp.terminate(nil)
+        exit(0)
     } catch {
         try? FileManager.default.removeItem(at: model.directory)
         FileHandle.standardError.write(Data("Screenshot capture failed. Run the debug app in a logged-in Mac session and check the output directory.\n".utf8))
         exit(1)
     }
-}
-
-private func waitForCapture() async throws {
-    try await Task.sleep(for: .milliseconds(450))
 }
 #endif
