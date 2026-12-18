@@ -28,6 +28,19 @@ public enum LogMessage: String, Sendable {
     case passwordUnavailable = "The saved password is unavailable."
     case installSelected = "Game install selected."
     case installRejected = "The selected app could not be verified."
+    case eventsCacheUnreadable = "The saved guild events could not be read."
+    case eventsCacheUnwritable = "The guild events cache could not be saved."
+    case eventsOffline = "Guild events are unavailable while offline."
+    case eventsTimedOut = "The guild events request timed out."
+    case eventsInvalidResponse = "The guild events service returned an invalid response."
+    case eventsRequestFailed = "The guild events request failed."
+    case macLaunchUnavailable = "Mac game launch is awaiting verification. Open the official game launcher to sign in manually."
+    case discordMembershipLost = "Deathly Gold membership could not be verified. Sign in again to restore your appearance."
+    case discordMembershipUnknown = "Discord membership could not be checked. Your saved appearance is still active."
+    case discordCheckFailed = "Discord sign-in could not be checked."
+    case updateCheckFailed = "Could not check for launcher updates."
+    case updateDownloadStarted = "Downloading launcher update..."
+    case updateInstallFailed = "The launcher update failed. Your current version is still installed."
 }
 
 public struct ActivityEntry: Equatable, Sendable {
