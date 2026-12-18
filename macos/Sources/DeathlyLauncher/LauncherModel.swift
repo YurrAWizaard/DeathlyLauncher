@@ -51,6 +51,7 @@ final class LauncherModel: ObservableObject {
 
     let directory: URL
     let screenshots: URL?
+    let supportsPasswordStorage: Bool
     private let settingsStore: SettingsStore
     private let accountStore: AccountStore
     private let themeStore: GoldThemeStore
@@ -64,7 +65,9 @@ final class LauncherModel: ObservableObject {
         let directory = screenshots == nil
             ? URL.applicationSupportDirectory.appendingPathComponent("DeathlyLauncher", isDirectory: true)
             : FileManager.default.temporaryDirectory.appendingPathComponent("DeathlyLauncher-fixtures-\(UUID())", isDirectory: true)
-        let secrets: any SecretStore = screenshots == nil ? KeychainSecretStore() : FixtureSecrets()
+        let keychain = KeychainSecretStore.forApplication()
+        supportsPasswordStorage = screenshots != nil || keychain.supportsPasswordStorage
+        let secrets: any SecretStore = screenshots == nil ? keychain : FixtureSecrets()
         self.directory = directory
         self.screenshots = screenshots
         settingsStore = SettingsStore(directory: directory)

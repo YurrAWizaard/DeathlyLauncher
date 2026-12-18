@@ -98,6 +98,9 @@ xcrun lipo "$framework/Sparkle" -verify_arch arm64 x86_64
 cp "$package_dir/Packaging/Info.plist" "$info"
 plutil -replace CFBundleShortVersionString -string "$version" "$info"
 plutil -replace CFBundleVersion -string "$build_number" "$info"
+if [[ "$mode" == local ]]; then
+    plutil -insert DLUseLocalDeviceKeychain -bool YES "$info"
+fi
 cp "$repo_dir/Assets/DeathlyLogo.png" "$resources/DeathlyLogo.png"
 iconset="$work_dir/DeathlyLauncher.iconset"
 mkdir "$iconset"

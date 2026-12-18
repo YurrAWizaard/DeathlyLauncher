@@ -1,6 +1,6 @@
 # macOS verification, December 18, 2026
 
-Tested on Apple silicon, macOS 15.6.1, using Xcode’s Swift 6.2.4 toolchain and the installed US wrappers. The standalone Command Line Tools did not include XCTest. Selecting Xcode per command fixed that without changing system settings. The original checkout passed 49 tests. The updated app and a separate Sol QA build each passed 59 XCTest cases with zero failures. The Python diagnostic fixture passed separately. Prior phase reports are historical.
+Tested on Apple silicon, macOS 15.6.1, using Xcode’s Swift 6.2.4 toolchain and the installed US wrappers. The standalone Command Line Tools did not include XCTest. Selecting Xcode per command fixed that without changing system settings. The original checkout passed 49 tests. The updated app and a separate Sol QA build each passed 59 XCTest cases before the Keychain fix. Build 7 passed 62 XCTest cases with zero failures. The Python diagnostic fixture passed separately. Prior phase reports are historical.
 
 PASS applies to the scope and evidence in each row. No real game or Discord credentials were used. No account was signed into a game.
 
@@ -17,7 +17,9 @@ PASS applies to the scope and evidence in each row. No real game or Discord cred
 | Manual login safety | PASS | No credential entry or retry code runs. Settings retains the warning and preference. Dummy tests cover consent and refusal. EU and Steam launch unavailable. |
 | Automated field targeting and live sign-in | NOT TESTED | No verified field or refusal interface. Login automation is disabled. The player must test live manual login. |
 | Account add, edit, remove, reveal, persistence and failures | PASS | Mock secret store tests and isolated SwiftUI fixture exercised account creation, password-preserving edit, reveal and removal. Private metadata, selection, refusal and error handling tested. |
-| Device-only Keychain on this ad-hoc build | FAIL | A unique dummy service returned missing, then write failed with OSStatus -34018 (missing entitlement). No password was saved. No weaker storage fallback. Settings supports manual start. |
+| Local Keychain on Apple silicon | PASS | Build 6 failed with missing entitlement -34018. Build 7 uses a separate login Keychain service with device-bound encryption. A three-process native probe and an independent ad-hoc harness using the packaged storage setting each created, reopened, edited, reopened and removed a dummy account. Neither the raw Keychain value nor JSON contained the test password in plaintext. |
+| Local encryption and separation | PASS | Native tests restored a Secure Enclave key, rejected altered ciphertext, invalid records and a different account context, and confirmed separate local and release services. |
+| Ad-hoc replacement, locked Mac and unsupported hardware | NOT TESTED | Check permission prompts on a changed signature and behavior on an Intel Mac without a Secure Enclave. No automatic storage fallback. |
 | Provisioned Keychain persistence and explicit real clipboard copy | NOT TESTED | Verify a device-only, nonsynchronizing item across lock, restart and signed upgrade. Copy must require a click. The fixture does not write to the system clipboard. |
 | Settings and safe logging | PASS | Tests covered round trip, private writes, corruption, unsafe locations, fixed log messages, retention and symlink rejection. |
 | Events and offline cache | PASS | Live public fetch returned four events without warnings. Fixture tests covered 24-hour freshness, failed requests, stale fallback, bad cache and links. |

@@ -301,6 +301,7 @@ private struct AccountEditor: View {
                 GridRow {
                     Text("Password")
                     SecureField("Password", text: $password).labelsHidden()
+                        .disabled(!model.supportsPasswordStorage)
                 }
                 if old != nil {
                     GridRow {
@@ -345,13 +346,16 @@ private struct AccountEditor: View {
             }
             .textFieldStyle(.roundedBorder)
             .disabled(busy)
+            if !model.supportsPasswordStorage {
+                DialogError(message: "This local build needs a Secure Enclave to save passwords. Open a game from Settings to sign in manually.")
+            }
             if game == .wizardEU {
                 Text("A Mac client is unavailable for Wizard101 EU. You can still save this account.")
                     .font(.system(size: 11))
                     .foregroundStyle(LauncherColor.muted)
             }
             DialogError(message: error)
-            DialogActions(model: model, title: old == nil ? "Save account" : "Save changes", busy: busy, action: save)
+            DialogActions(model: model, title: old == nil ? "Save account" : "Save changes", disabled: old == nil && !model.supportsPasswordStorage, busy: busy, action: save)
         }
         .interactiveDismissDisabled(busy)
         .onAppear {
@@ -376,7 +380,7 @@ private struct AccountEditor: View {
                 case .missingDisplayName, .missingUsername: self.error = "Fill in the display name and username."
                 case .missingPassword: self.error = "Enter a password for this account."
                 case .duplicateDisplayName: self.error = "An account already uses that display name."
-                case .secretWriteFailed, .secretReadFailed: self.error = "Keychain access failed. Check that the Mac is unlocked. Local ad-hoc builds may lack Keychain access. You can start a game from Settings."
+                case .secretWriteFailed, .secretReadFailed: self.error = "Could not access the password. Unlock this Mac and its login Keychain. Local builds require a Secure Enclave. You can also start a game from Settings."
                 default: self.error = "The account could not be saved. Open Logs for details."
                 }
             }

@@ -29,7 +29,17 @@ xcrun swift test --package-path macos
 open macos/dist/local-v0.0.0-1/DeathlyLauncher.app
 ```
 
-The local build produces an app and a disk image for testing. It uses an ad-hoc signature. Use it for development on the build Mac. It omits the release provisioning profile and Sparkle feed credentials, so Data Protection Keychain operations may be unavailable and update installation is disabled. To test password persistence across app replacements or to exercise the updater, use Developer ID builds made with the same bundle identifier and team.
+The local build produces an ad-hoc app and disk image for testing on the build Mac. It omits the release provisioning profile and Sparkle feed credentials. Update installation is disabled.
+
+### Local password storage
+
+Use the packaged local app, build 7 or later, on a Mac with a Secure Enclave. Older local builds could fail with missing entitlement `-34018`. Quit any older copy before opening the new one. If a save failed, add the account again or edit its password. Test with a dummy account first.
+
+Local builds use a separate, non-synchronizing login Keychain service for game passwords and Discord refresh tokens. Each item is authenticated and encrypted with AES-GCM using a key derived with the Secure Enclave. The hardware key uses `WhenUnlockedThisDeviceOnly`. Only ciphertext, a public key and the hardware-wrapped key representation go in the Keychain. No credential file is created. Account display names, usernames, game selections and IDs remain in local metadata.
+
+Without the required hardware, use Settings to open a game for manual sign-in. If the login Keychain is locked or access is denied, saving fails. A replacement ad-hoc build may trigger a Keychain permission prompt. Signed releases use the provisioned Data Protection Keychain. The two stores do not share passwords or refresh tokens. Expect to re-enter passwords and reconnect Discord when switching builds. A failed operation never switches stores.
+
+See [Apple’s Mac Keychain overview](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [Secure Enclave key storage](https://developer.apple.com/documentation/cryptokit/storing-cryptokit-keys-in-the-keychain).
 
 ### Capture screenshots
 
