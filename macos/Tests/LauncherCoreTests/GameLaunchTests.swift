@@ -75,7 +75,7 @@ extension GameLaunchTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sleep")
         process.arguments = ["2"]
-        process.standardInput = marker.input
+        process.standardInput = marker.endpoint
         try process.run()
         XCTAssertTrue(marker.owns(process.processIdentifier))
         XCTAssertFalse(unrelated.owns(process.processIdentifier))

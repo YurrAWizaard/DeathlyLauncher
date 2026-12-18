@@ -28,7 +28,7 @@ public struct LauncherSettings: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case scale, autoLoginEnabled, autoLoginRiskAcknowledged, selectedAccountIDs, installLocations
+        case scale, autoLoginEnabled, autoLoginRiskAcknowledged, selectedAccountIDs, installLocations, wizardLoginConsentVersion
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +36,11 @@ public struct LauncherSettings: Codable, Equatable, Sendable {
         scale = try values.decode(AppScale.self, forKey: .scale)
         autoLoginEnabled = try values.decode(Bool.self, forKey: .autoLoginEnabled)
         autoLoginRiskAcknowledged = try values.decodeIfPresent(Bool.self, forKey: .autoLoginRiskAcknowledged) ?? false
+        // Builds through 7 promised never to submit. Their preference is not consent.
+        if try values.decodeIfPresent(Int.self, forKey: .wizardLoginConsentVersion) != 1 {
+            autoLoginEnabled = false
+            autoLoginRiskAcknowledged = false
+        }
         selectedAccountIDs = Self.uniqueIDs(try values.decode([UUID].self, forKey: .selectedAccountIDs))
         let locations = try values.decode([String: URL].self, forKey: .installLocations)
         installLocations = [:]
@@ -54,6 +59,9 @@ public struct LauncherSettings: Codable, Equatable, Sendable {
         try values.encode(scale, forKey: .scale)
         try values.encode(autoLoginEnabled, forKey: .autoLoginEnabled)
         try values.encode(autoLoginRiskAcknowledged, forKey: .autoLoginRiskAcknowledged)
+        if autoLoginRiskAcknowledged || autoLoginEnabled {
+            try values.encode(1, forKey: .wizardLoginConsentVersion)
+        }
         try values.encode(selectedAccountIDs, forKey: .selectedAccountIDs)
         let locations = Dictionary(uniqueKeysWithValues: installLocations.map { ($0.key.rawValue, $0.value) })
         try values.encode(locations, forKey: .installLocations)

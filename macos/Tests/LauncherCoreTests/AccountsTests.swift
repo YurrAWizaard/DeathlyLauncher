@@ -140,6 +140,20 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual(secrets.count, 0)
     }
 
+    func testWizardLoginHoldSurvivesRestartAndBlocksRepeatedAttempts() throws {
+        let account = try store.add(displayName: "Test", username: "fixture", password: "dummy")
+        let pirate = try store.add(displayName: "Other", username: "fixture", password: "dummy", game: .pirateUS)
+        XCTAssertThrowsError(try store.reserveWizardLogin(pirate))
+        try store.reserveWizardLogin(account)
+        let reopened = AccountStore(directory: directory, secrets: secrets)
+        XCTAssertTrue(try reopened.load()[0].autoLoginRefused)
+        XCTAssertThrowsError(try reopened.reserveWizardLogin(account))
+        try reopened.confirmWizardLogin(account)
+        XCTAssertFalse(try reopened.load()[0].autoLoginRefused)
+        _ = try reopened.edit(id: account.id, displayName: "Test", username: "changed", game: .wizardUS)
+        XCTAssertThrowsError(try reopened.reserveWizardLogin(account))
+    }
+
     func testAutoLoginConsentAndRefusalPersist() throws {
         let account = try store.add(displayName: "Raider", username: "player", password: "example")
         let other = try store.add(displayName: "Captain", username: "player", password: "example")

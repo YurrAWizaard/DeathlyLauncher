@@ -53,7 +53,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(try manager.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertEqual(Set(document.keys), [
-            "scale", "autoLoginEnabled", "autoLoginRiskAcknowledged", "selectedAccountIDs", "installLocations"
+            "scale", "autoLoginEnabled", "autoLoginRiskAcknowledged", "wizardLoginConsentVersion", "selectedAccountIDs", "installLocations"
         ])
     }
 
@@ -86,7 +86,7 @@ final class SettingsTests: XCTestCase {
         try data.write(to: file)
         let settings = try XCTUnwrap(SettingsStore(directory: directory).load())
         XCTAssertEqual(settings.selectedAccountIDs, [first, second])
-        XCTAssertTrue(settings.autoLoginEnabled)
+        XCTAssertFalse(settings.autoLoginEnabled)
         XCTAssertFalse(settings.autoLoginRiskAcknowledged)
     }
 

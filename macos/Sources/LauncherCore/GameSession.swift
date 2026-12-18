@@ -19,8 +19,8 @@ struct ClientIdentity: Equatable {
         pid == other.pid && birth == other.birth && executable == other.executable
     }
 
-    func matches(_ plan: GameLaunch, since: UInt64) -> Bool {
-        pid > 0 && birth >= since && executable.lastPathComponent == plan.client &&
+    func matches(_ plan: GameLaunch, since: UInt64, expected: String? = nil) -> Bool {
+        pid > 0 && birth >= since && executable.lastPathComponent == (expected ?? plan.client) &&
         executable.deletingLastPathComponent().lastPathComponent.hasPrefix("winetemp-") &&
         Self.sameFile(image, plan.runner.deletingLastPathComponent().appendingPathComponent("wine64-preloader"))
     }
@@ -47,17 +47,21 @@ struct Registration {
 #if os(macOS)
 import AppKit
 
-/// Both OEM wrappers carry stdin through Wine reparenting. Keep the read end
-/// alive to prevent kernel handle reuse. No data travels over this pipe.
+/// Retain the exact endpoint throughout the session to prevent reuse.
+/// Direct starts use empty stdin. The patcher uses the status pipe, never the credential pipe.
 final class LaunchMarker {
-    let input: FileHandle
+    let endpoint: FileHandle
     private let handle: UInt64
 
-    init?() {
+    convenience init?() {
         let pipe = Pipe()
-        input = pipe.fileHandleForReading
         try? pipe.fileHandleForWriting.close()
-        guard let id = Self.handle(getpid(), input.fileDescriptor) else { return nil }
+        self.init(endpoint: pipe.fileHandleForReading)
+    }
+
+    init?(endpoint: FileHandle) {
+        self.endpoint = endpoint
+        guard let id = Self.handle(getpid(), endpoint.fileDescriptor) else { return nil }
         handle = id
     }
 
@@ -86,7 +90,7 @@ public final class GameSession {
     private let revision: GameRevision
     public let plan: GameLaunch
 
-    private init(_ app: NSRunningApplication, _ id: ClientIdentity, _ process: Process,
+    init(_ app: NSRunningApplication, _ id: ClientIdentity, _ process: Process,
                  _ plan: GameLaunch, _ revision: GameRevision, _ marker: LaunchMarker) {
         self.marker = marker
         application = app
@@ -96,8 +100,8 @@ public final class GameSession {
         self.revision = revision
     }
 
-    private static func inspect(_ app: NSRunningApplication, _ plan: GameLaunch) -> ClientIdentity? {
-        guard !app.isTerminated, app.bundleIdentifier == nil, app.localizedName == plan.client,
+    static func inspect(_ app: NSRunningApplication, _ plan: GameLaunch, expected: String? = nil) -> ClientIdentity? {
+        guard !app.isTerminated, app.bundleIdentifier == nil, app.localizedName == (expected ?? plan.client),
               let executable = app.executableURL else { return nil }
         let pid = app.processIdentifier
         var path = [CChar](repeating: 0, count: 4096)
@@ -115,7 +119,7 @@ public final class GameSession {
         let baseline = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
         let revision = GameRevision(bin: plan.bin, game: plan.game)
         let since = UInt64(Date().timeIntervalSince1970 * 1_000_000)
-        guard let marker = LaunchMarker(), let process = try? plan.start(input: marker.input) else { return .unavailable }
+        guard let marker = LaunchMarker(), let process = try? plan.start(input: marker.endpoint) else { return .unavailable }
         // Wine reparents the client. Wait for exactly one stable registration.
         var registration = Registration()
         var observed: NSRunningApplication?

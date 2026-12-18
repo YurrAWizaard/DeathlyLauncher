@@ -178,6 +178,31 @@ public struct AccountStore: Sendable {
         }
     }
 
+    // Persist a one-attempt stop before handing any bytes to the verified form.
+    // A crash, warning, timeout or ambiguous response leaves it in place.
+    func reserveWizardLogin(_ account: Account) throws {
+        try setWizardLoginHold(account, held: true)
+    }
+
+    func confirmWizardLogin(_ account: Account) throws {
+        try setWizardLoginHold(account, held: false)
+    }
+
+    private func setWizardLoginHold(_ account: Account, held: Bool) throws {
+        try Self.lock.withLock {
+            var accounts = try readMetadata()
+            let index = try accountIndex(account.id, in: accounts)
+            let current = accounts[index]
+            guard current.game == .wizardUS, !account.autoLoginRefused,
+                  current.username == account.username, current.autoLoginRefused != held else {
+                throw AccountStoreError.autoLoginConsentRequired
+            }
+            accounts[index] = Account(id: current.id, displayName: current.displayName,
+                                      username: current.username, game: current.game, autoLoginRefused: held)
+            try saveMetadata(accounts)
+        }
+    }
+
     private func accountIndex(_ id: UUID, in accounts: [Account]) throws -> Int {
         guard let index = accounts.firstIndex(where: { $0.id == id }) else {
             throw AccountStoreError.accountNotFound
