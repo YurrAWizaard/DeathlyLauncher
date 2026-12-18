@@ -107,6 +107,7 @@ public actor DiscordGoldService {
         let tokens = try decodeTokens(body)
         guard let access = tokens.accessToken, !access.isEmpty else { throw DiscordGoldError.invalidTokenResponse }
         let result = try await membership(accessToken: access)
+        try Task.checkCancellation()
         if result == .member {
             try recordSignIn(refreshToken: tokens.refreshToken)
         }
