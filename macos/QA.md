@@ -16,6 +16,14 @@ This report covers the current `macos-launcher` changes. Portable tests ran on x
 
 No failures remained in the portable acceptance run. The earlier macOS-15 core workflow predates the current app, DMG and screenshot steps. See the [Phase 4 detailed report](QA-PHASE4.md) for the signature handoff and redirect boundary.
 
+## Hosted macOS results
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| Intel macOS 15 native Swift build and tests | PASS | GitHub Actions built SwiftUI and passed the Swift suite and diagnostic fixture on the Intel runner. [Run 50231577889](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889) |
+| Intel macOS 15 local app and DMG packaging | FAIL on the recorded run | Packaging stopped because the executable path followed `lipo -verify_arch`. All four architecture checks now pass the input before the flag, as Apple documents. The corrected invocation passed a synthetic universal-object check with LLVM lipo on Linux. Native packaging after the fix remains unverified. [Run 50231577889](https://github.com/YurrAWizaard/DeathlyLauncher/actions/runs/50231577889), [Xcode lipo manual](https://keith.github.io/xcode-man-pages/lipo.1.html) |
+| Debug screenshots | NOT TESTED on the recorded run | Packaging failure skipped capture. The revised workflow runs capture when Swift tests pass, even after a packaging failure. |
+
 ## Commands
 
 ```sh

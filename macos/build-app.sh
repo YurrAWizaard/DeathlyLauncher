@@ -83,7 +83,7 @@ build_args=(--package-path "$package_dir" --scratch-path "$scratch_dir" --config
 xcrun swift build "${build_args[@]}"
 bin_dir="$(xcrun swift build "${build_args[@]}" --show-bin-path)"
 install -m 755 "$bin_dir/DeathlyLauncher" "$executable"
-xcrun lipo -verify_arch arm64 x86_64 "$executable"
+xcrun lipo "$executable" -verify_arch arm64 x86_64
 xcrun otool -L "$executable" | awk '/@rpath\/Sparkle.framework\// { found = 1 } END { exit !found }' ||
     fail "Executable does not link to Sparkle through @rpath."
 xcrun otool -l "$executable" | awk '/path @executable_path\/\.\.\/Frameworks / { found = 1 } END { exit !found }' ||
@@ -93,7 +93,7 @@ sparkle_dir="$scratch_dir/artifacts/sparkle/Sparkle"
 sparkle_framework="$sparkle_dir/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework"
 [[ -d "$sparkle_framework" ]] || fail "Universal Sparkle framework not found in the resolved SwiftPM artifact."
 ditto "$sparkle_framework" "$framework"
-xcrun lipo -verify_arch arm64 x86_64 "$framework/Sparkle"
+xcrun lipo "$framework/Sparkle" -verify_arch arm64 x86_64
 
 cp "$package_dir/Packaging/Info.plist" "$info"
 plutil -replace CFBundleShortVersionString -string "$version" "$info"
@@ -140,8 +140,8 @@ fi
 # This app does not enable Sparkle's optional XPC services.
 sparkle_version="$framework/Versions/Current"
 rm -rf "$sparkle_version/XPCServices" "$framework/XPCServices"
-xcrun lipo -verify_arch arm64 x86_64 "$sparkle_version/Autoupdate"
-xcrun lipo -verify_arch arm64 x86_64 "$sparkle_version/Updater.app/Contents/MacOS/Updater"
+xcrun lipo "$sparkle_version/Autoupdate" -verify_arch arm64 x86_64
+xcrun lipo "$sparkle_version/Updater.app/Contents/MacOS/Updater" -verify_arch arm64 x86_64
 codesign "${sign_options[@]}" "$sparkle_version/Autoupdate"
 codesign "${sign_options[@]}" "$sparkle_version/Updater.app"
 codesign "${sign_options[@]}" "$framework"

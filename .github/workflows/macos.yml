@@ -15,12 +15,13 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: bash -n macos/diagnose.sh
       - run: python3 macos/Tests/test_diagnostic.py -v
       - name: Build SwiftUI and run the Swift suite
+        id: swift
         shell: bash
         run: |
           swift test --package-path macos 2>&1 | tee "$RUNNER_TEMP/swift.log"
@@ -40,11 +41,12 @@ jobs:
         if: failure()
         run: |
           if test -f "$RUNNER_TEMP/package.log"; then
-            tail -10 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do
+            tail -25 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do
               echo "::error::${line//%/%25}"
             done
           fi
       - name: Exercise debug screens with isolated fixtures
+        if: always() && steps.swift.outcome == 'success'
         timeout-minutes: 3
         run: |
           mkdir -p macos/dist/screenshots
