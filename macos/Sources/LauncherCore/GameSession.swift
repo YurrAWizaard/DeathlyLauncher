@@ -12,6 +12,13 @@ struct ClientIdentity: Equatable {
             a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode & S_IFMT == S_IFREG
     }
 
+    // macOS can alternate between the Wine hard link and the original
+    // preloader path for the same running process. Compare only after both
+    // observations have independently matched the expected preloader inode.
+    func isSameRegistration(as other: Self) -> Bool {
+        pid == other.pid && birth == other.birth && executable == other.executable
+    }
+
     func matches(_ plan: GameLaunch, since: UInt64) -> Bool {
         pid > 0 && birth >= since && executable.lastPathComponent == plan.client &&
         executable.deletingLastPathComponent().lastPathComponent.hasPrefix("winetemp-") &&
@@ -31,7 +38,7 @@ struct Registration {
             if previous != nil { return observedClientTerminated ? .exited : .waiting }
             return (wrapperStatus ?? 0) != 0 ? .exited : .waiting
         }
-        if let previous { return previous == current ? .ready : .ambiguous }
+        if let previous { return previous.isSameRegistration(as: current) ? .ready : .ambiguous }
         previous = current
         return .waiting
     }
@@ -135,8 +142,9 @@ public final class GameSession {
     }
 
     public var verified: Bool {
-        Self.inspect(application, plan) == identity && identity.matches(plan, since: identity.birth) &&
-            marker.owns(identity.pid)
+        guard let current = Self.inspect(application, plan) else { return false }
+        return current.matches(plan, since: identity.birth) && current.isSameRegistration(as: identity) &&
+            marker.owns(current.pid)
     }
     public var terminated: Bool { application.isTerminated }
     public func needsUpdate() async -> Bool? {
