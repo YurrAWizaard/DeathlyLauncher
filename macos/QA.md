@@ -14,8 +14,12 @@ PASS applies to the scope and evidence in each row. No real game or Discord cred
 | Real unexpected crash and automatic patch handoff | NOT TESTED | No client crash was induced and no genuine update was pending. Verify Activity and official application opening on the next required update. |
 | Installed revision and server log parsing | PASS | Local files confirmed. Tests covered bounded reads, stale data, truncation, rotation, numbered logs, conflicting versions and symlink rejection. The live Pirate probe found matching markers in numbered logs. |
 | Consistent current version on every game start | NOT TESTED | Some starts of both games had no fresh version marker. No Wizard101 server revision confirmed. The app reports unknown and leaves the client open. |
-| Manual login safety | PASS | No credential entry or retry code runs. Settings retains the warning and preference. Dummy tests cover consent and refusal. EU and Steam launch unavailable. |
-| Automated field targeting and live sign-in | NOT TESTED | No verified field or refusal interface. Login automation is disabled. The player must test live manual login. |
+| Manual login safety | PASS | Dummy tests cover fresh consent, stale preferences and persisted submission holds. Manual is the default. |
+| Build 9 Swift suite | PASS | 71 tests with zero failures including UTF-8 framing and bounded fresh reply parsing. |
+| Local build 9 packaging | PASS | arm64 and x86_64, strict signature check, matching helper digest, verified DMG and 17 fixture screenshots reviewed. |
+| Isolated Wine dummy dialog | PASS | Fake form received one submission. Changed focus, unrelated processes and ambiguous controls prevented submission. |
+| Existing Wizard101 process | PASS | No-input preflight stopped on an existing launcher or client. |
+| Live automated sign-in and client handoff | NOT TESTED | Read-only inspection confirmed field IDs. The existing instance prevented a fresh readiness check. Player must check login, Play and client tracking. Never deliberately provoke a refusal. |
 | Account add, edit, remove, reveal, persistence and failures | PASS | Mock secret store tests and isolated SwiftUI fixture exercised account creation, password-preserving edit, reveal and removal. Private metadata, selection, refusal and error handling tested. |
 | Local Keychain on Apple silicon | PASS | Build 6 failed with missing entitlement -34018. Build 7 uses a separate login Keychain service with device-bound encryption. A three-process native probe and an independent ad-hoc harness using the packaged storage setting each created, reopened, edited, reopened and removed a dummy account. Neither the raw Keychain value nor JSON contained the test password in plaintext. |
 | Local encryption and separation | PASS | Native tests restored a Secure Enclave key, rejected altered ciphertext, invalid records and a different account context, and confirmed separate local and release services. |

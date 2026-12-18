@@ -398,6 +398,8 @@ struct LauncherWindow: View {
                 badge(account.game.region)
                 if model.isRunning(account.id) {
                     badge("Running")
+                } else if account.autoLoginRefused && model.settings.autoLoginEnabled {
+                    badge("Manual sign-in").help("Automatic sign-in stopped after an unconfirmed or refused attempt.")
                 }
                 if let status, status != .available {
                     badge(status == .missing ? "Password missing" : "Password unavailable")

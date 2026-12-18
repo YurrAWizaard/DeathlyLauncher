@@ -400,6 +400,42 @@ final class LauncherModel: ObservableObject {
                     blocked.insert(game)
                     continue
                 }
+                if settings.autoLoginEnabled, game == .wizardUS,
+                   let account = accounts.first(where: { $0.id == id }) {
+                    if selected != [account.id] || requests.count != 1 || !account.permitsAutoLogin(in: settings) {
+                        report("Automatic sign-in requires one eligible Wizard101 US account. Using manual sign-in.", .warning)
+                    } else {
+                        let result = await WizardLogin.attempt(plan, account: account, store: accountStore,
+                            enabled: {
+                                self.selected == [account.id] && account.permitsAutoLogin(in: self.settings)
+                                    && self.accounts.contains(account) && self.settings.installLocations[game] == saved
+                            },
+                            report: { self.report($0) })
+                        if let refreshed = try? accountStore.load() { accounts = refreshed }
+                        switch result {
+                        case .running(let session):
+                            sessions[id] = session
+                            running.insert(id)
+                            monitor(session, id: id)
+                            report("Wizard101 started from the official launcher.")
+                            continue
+                        case .existing:
+                            report("Close the existing Wizard101 launcher or client before starting automatic sign-in.", .warning)
+                            continue
+                        case .unverified, .stopped:
+                            report("Could not verify the focused Wizard101 form. Sign in manually using Reveal password.", .warning)
+                            continue
+                        case .refused:
+                            report("Login refused or flagged. Automatic sign-in is disabled for this account. Use Reveal password.", .warning)
+                            continue
+                        case .unknown, .accepted:
+                            report("Finish in the official launcher. The game handoff was not confirmed. Automatic sign-in is paused for this account.", .warning)
+                            continue
+                        case .manual:
+                            report("Automatic sign-in is unavailable. Starting the game for manual sign-in.", .warning)
+                        }
+                    }
+                }
                 report("Starting \(game.label). Sign in manually.")
                 switch await GameSession.launch(plan) {
                 case .unavailable, .exited:

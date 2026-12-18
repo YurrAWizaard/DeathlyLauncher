@@ -6,7 +6,15 @@ DeathlyLauncher is a fan-made launcher for Wizard101 and Pirate101. It is unaffi
 
 This development build supports the tested US standalone Wizard101 and Pirate101 wrappers. Install each official app separately and complete its initial setup first. Apple silicon requires Rosetta for the tested Intel Wine runtimes. See [the verified layouts](RESEARCH.md). EU and Steam launch remain unavailable.
 
-In Settings, use the detected application or browse to the installed bundle and save. **Open for manual sign-in** starts a game without a saved account, including on local builds without Keychain entitlements. With saved accounts, tick accounts in launch order and choose Launch. Sign in manually in each game. The auto-login preference cannot send credentials in this build.
+In Settings, use the detected application or browse to the installed bundle and save. **Open for manual sign-in** starts a game without a saved account, including on local builds without Keychain entitlements. With saved accounts, tick accounts in launch order and choose Launch.
+
+### Experimental Wizard101 US sign-in
+
+Build 9 includes the optional helper. To build it locally, set DEATHLY_ZIG to the executable path for Zig 0.13.0 before running build-app.sh. Builds without the helper support manual login only.
+
+Quit existing Wizard101 clients and launchers. In Settings choose **Enable automated login**, accept the account lockout warning and save. Select exactly one Wizard101 US account and click Launch. Keep the official launcher in front and leave the fields untouched. Complete any verification, updates and Play prompt yourself. Multiple selections and Pirate101 use manual login.
+
+The helper makes at most one submission. A refusal, warning or uncertain result leaves that account on manual sign-in. Check Activity and use **Reveal password**. No live login has been tested.
 
 Activity reports startup, unexpected exits and version checks. A confirmed revision mismatch closes only the newly verified game and opens the official updater. If no revision appears and the game requests an update, close it and open the official app yourself. DeathlyLauncher never patches game files. Close game and Close games apply only to sessions verified during this run. If a client cannot be identified safely, close it yourself and restart DeathlyLauncher before retrying.
 

@@ -143,7 +143,10 @@ private struct LauncherSettingsDialog: View {
                             }
                         ))
                         .toggleStyle(.checkbox)
-                        Text("Preference only. This build always uses manual sign-in.")
+                        .disabled(!WizardLogin.available && model.screenshots == nil && !draft.autoLoginEnabled)
+                        Text(WizardLogin.available || model.screenshots != nil
+                             ? "Experimental. Select one Wizard101 US account. Keep the official launcher in front."
+                             : "This build does not include the Wizard101 sign-in helper.")
                             .foregroundStyle(LauncherColor.muted)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -662,7 +665,7 @@ private struct AutoLoginDialog: View {
     var body: some View {
         DialogFrame(model: model, title: "Enable automated login?") {
             Text(AutoLoginConsent.riskNotice)
-            Text("This Mac build saves the preference only. It never enters or submits your password.")
+            Text("For one selected Wizard101 US account, Launch will enter your saved credentials and submit once in the official launcher. A refusal or unconfirmed result pauses automatic sign-in for that account.")
             DialogActions(model: model, title: "Enable automated login", cancelTitle: "Use manual sign-in", cancel: cancel, action: accept)
         }
         .font(.system(size: 13))
