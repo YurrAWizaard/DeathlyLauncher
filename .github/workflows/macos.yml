@@ -2,6 +2,7 @@ name: macOS launcher tests
 on:
   push:
     branches: [macos-launcher]
+    tags: ['macos-preview-[0-9]+']
     paths: ['macos/**', '.github/workflows/macos.yml']
   pull_request:
     branches: [main]
@@ -35,10 +36,27 @@ jobs:
               echo "::error::${line//%/%25}"
             done
           fi
+      - name: Install Zig 0.13.0
+        shell: bash
+        run: |
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-macos-x86_64-0.13.0.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
+          echo "8b06ed1091b2269b700b3b07f8e3be3b833000841bae5aa6a09b1a8b4773effd  $RUNNER_TEMP/zig.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "DEATHLY_ZIG=$RUNNER_TEMP/zig-macos-x86_64-0.13.0/zig" >> "$GITHUB_ENV"
+      - name: Compile shared quick sign-in fixture
+        shell: bash
+        run: |
+          "$DEATHLY_ZIG" cc -target x86_64-windows-gnu -Os -Wall -Wextra -Werror macos/Tests/WizardLoginFixture.c -luser32 -o "$RUNNER_TEMP/WizardLoginFixture.exe"
       - name: Build and verify universal app and disk image
         shell: bash
         run: |
-          ./macos/build-app.sh local 0.0.0 1 2>&1 | tee "$RUNNER_TEMP/package.log"
+          build=1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^macos-preview-([1-9][0-9]*)$ ]]
+            build="${BASH_REMATCH[1]}"
+          fi
+          ./macos/build-app.sh local 0.0.0 "$build" 2>&1 | tee "$RUNNER_TEMP/package.log"
+          echo "MAC_BUILD=$build" >> "$GITHUB_ENV"
       - name: Report packaging errors
         if: failure()
         run: |
@@ -58,3 +76,54 @@ jobs:
         if: failure() && steps.swift.outcome == 'success'
         run: |
           echo "::notice::Captured $(find macos/dist/screenshots -name '*.png' | wc -l) fixture screens."
+
+      - name: Check preview settings and prepare manual download
+        if: startsWith(github.ref, 'refs/tags/macos-preview-')
+        shell: bash
+        run: |
+          cd "macos/dist/local-v0.0.0-$MAC_BUILD"
+          info=DeathlyLauncher.app/Contents/Info.plist
+          test "$(plutil -extract CFBundleVersion raw -o - "$info")" = "$MAC_BUILD"
+          test -s DeathlyLauncher.app/Contents/Resources/WizardLogin.exe
+          for key in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate; do
+            test "$(plutil -extract "$key" raw -o - "$info")" = false
+          done
+          for key in SUPublicEDKey SUFeedURL; do
+            if plutil -extract "$key" raw -o - "$info" >/dev/null 2>&1; then
+              echo "::error::Unexpected updater configuration $key"
+              exit 1
+            fi
+          done
+          mkdir "$RUNNER_TEMP/preview"
+          cp DeathlyLauncher-macOS.dmg "$RUNNER_TEMP/preview/"
+          cp "$GITHUB_WORKSPACE/macos/PREVIEW.md" "$RUNNER_TEMP/preview/"
+          cd "$RUNNER_TEMP/preview"
+          shasum -a 256 DeathlyLauncher-macOS.dmg > SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: startsWith(github.ref, 'refs/tags/macos-preview-')
+        with:
+          name: mac-preview
+          path: ${{ runner.temp }}/preview/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-preview:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/macos-preview-')
+    needs: core
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mac-preview
+      - name: Publish Mac prerelease without changing the latest Windows release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --latest=false \
+            --title "DeathlyLauncher for macOS — Preview ${GITHUB_REF_NAME#macos-preview-}" \
+            --notes-file PREVIEW.md DeathlyLauncher-macOS.dmg SHA256SUMS.txt

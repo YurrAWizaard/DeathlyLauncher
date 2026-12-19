@@ -11,6 +11,8 @@ public struct GameLaunch: Sendable {
     public let client: String
     public let arguments: [String]
     public let bundleID: String
+    private let wineOptions: [String]
+    private let guestRoot: String
 
     public init?(game: GameVersion, app: URL, support: URL = .applicationSupportDirectory) {
         guard game.hasOfficialMacClient else { return nil }
@@ -23,11 +25,18 @@ public struct GameLaunch: Sendable {
         let bottle = support.appendingPathComponent("\(game.game)/Bottles/" + (pirate ? "pirate101_64" : "wizard101"))
         let relative = "ProgramData/KingsIsle Entertainment/\(game.game)/Bin"
         bin = bottle.appendingPathComponent("drive_c/\(relative)", isDirectory: true)
-        let guest = "C:\\" + relative.replacingOccurrences(of: "/", with: "\\")
+        guestRoot = "C:\\ProgramData\\KingsIsle Entertainment\\\(game.game)"
+        let guest = guestRoot + "\\Bin"
         client = pirate ? "Pirate.exe" : "WizardGraphicalClient.exe"
-        arguments = ["--bottle", bottle.path, "--scope", "private", "--no-update",
-                     "--workdir", guest, "--cx-app", guest + "\\" + client, "--",
-                     "-L", "login.us.\(product).com", "12000", "-A", "English"]
+        // Both commands already supply Windows paths. Otherwise Wine turns
+        // the locale "English" into the path of the game's English folder.
+        wineOptions = ["--bottle", bottle.path, "--scope", "private", "--no-update", "--workdir"]
+        arguments = wineOptions + [guest, "--no-convert", "--cx-app", guest + "\\" + client, "--",
+                                   "-L", "login.us.\(product).com", "12000", "-A", "English"]
+    }
+
+    func helperArguments(executable: String) -> [String] {
+        wineOptions + [guestRoot, "--no-convert", "--cx-app", executable, "--", game.rawValue]
     }
 
     #if os(macOS)

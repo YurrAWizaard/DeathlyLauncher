@@ -4,8 +4,8 @@ import XCTest
 
 final class WizardLoginReplyTests: XCTestCase {
     private var directory: URL!
-    private var log: URL { directory.appendingPathComponent("WizardLauncher.Log.txt") }
-    private let success = "12:34:56 MSG_USER_AUTHEN_RSP: Success. Paying=0\r\n"
+    private var log: URL { directory.appendingPathComponent("WizardClient.log") }
+    private let success = "12/18/26 14:54:27 [STAT] LoginWindow LOGIN RESPONSE: Error=0\r\n"
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -35,30 +35,34 @@ final class WizardLoginReplyTests: XCTestCase {
     }
 
     func testIgnoresLineThatBeganBeforeSnapshot() throws {
-        try Data("MSG_USER_AUTHEN_RSP:".utf8).write(to: log)
+        try Data("LOGIN RESPONSE:".utf8).write(to: log)
         let reply = try XCTUnwrap(WizardLoginReply(log: log))
-        try append(" Success\n")
+        try append(" Error=0\n")
         XCTAssertNil(reply.result())
-        try append("MSG_USER_VALIDATE_RSP: Success\n")
+        try append("LOGIN RESPONSE: Error=0\n")
         XCTAssertEqual(reply.result(), .accepted)
     }
 
-    func testRefusalOrWarningTakesPrecedenceOverSuccess() throws {
-        for refusal in ["MSG_USER_VALIDATE_RSP: Incorrect password", "Login warning: account locked", "Suspicious login attempt",
-                        "MSG_USER_AUTHEN_RSP: Success with warning"] {
+    func testNonzeroResponseIsRefusedEvenAfterSuccess() throws {
+        for refusal in ["LOGIN RESPONSE: Error=3", "LOGIN RESPONSE: Error=12"] {
             try Data().write(to: log)
             let reply = try XCTUnwrap(WizardLoginReply(log: log))
-            try append(success + refusal + "\n")
+            try append(refusal + "\n" + success)
             XCTAssertEqual(reply.result(), .refused)
         }
     }
 
-    func testAmbiguousResponseAndOversizedAppendAreUnknown() throws {
+    func testOutOfDateTakesPrecedence() throws {
         try Data().write(to: log)
         let reply = try XCTUnwrap(WizardLoginReply(log: log))
-        try append(success + "MSG_USER_AUTHEN_RSP: \n")
-        XCTAssertNil(reply.result())
-        try append(String(repeating: "x", count: 64 * 1024))
+        try append("LOGIN RESPONSE: Error=5\nThe client is out of date.\n")
+        XCTAssertEqual(reply.result(), .outdated)
+    }
+
+    func testUnrelatedLoginLinesAreUnknown() throws {
+        try Data().write(to: log)
+        let reply = try XCTUnwrap(WizardLoginReply(log: log))
+        try append("[STAT] MessageManager Protocol Type: LOGIN : Login Server Messages\n[WARN] Login screen loaded\n")
         XCTAssertNil(reply.result())
     }
 
@@ -70,6 +74,46 @@ final class WizardLoginReplyTests: XCTestCase {
 
         try Data(("old\n" + success).utf8).write(to: log, options: .atomic)
         XCTAssertNil(reply.result())
+    }
+
+    func testNumberedFamilyAndRenamePreserveFreshBoundary() throws {
+        for game in [GameVersion.wizardUS, .pirateUS] {
+            let bin = directory.appendingPathComponent(game == .wizardUS ? "wizard" : "pirate")
+            let logs = game == .wizardUS ? bin : bin.appendingPathComponent("Logs")
+            let prefix = game == .wizardUS ? "WizardClient" : "Captains"
+            try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+            let original = logs.appendingPathComponent(prefix + "_100.log")
+            let rotated = logs.appendingPathComponent(prefix + "_101.log")
+            try Data(success.utf8).write(to: original)
+            let reply = try XCTUnwrap(WizardLoginReply(bin: bin, game: game))
+            try FileManager.default.moveItem(at: original, to: rotated)
+            XCTAssertNil(reply.result())
+            let file = try FileHandle(forWritingTo: rotated)
+            defer { try? file.close() }
+            try file.seekToEnd()
+            try file.write(contentsOf: Data(success.utf8))
+            XCTAssertEqual(reply.result(), .accepted)
+        }
+    }
+
+    func testFamilyRejectsConflictingStreamsAndUnattributableReplacement() throws {
+        let second = directory.appendingPathComponent("WizardClient_002.log")
+        try Data().write(to: log)
+        try Data().write(to: second)
+        let reply = try XCTUnwrap(WizardLoginReply(bin: directory, game: .wizardUS))
+        try append(success)
+        XCTAssertEqual(reply.result(), .accepted)
+        try Data("LOGIN RESPONSE: Error=3\n".utf8).write(to: second)
+        XCTAssertNil(reply.result())
+        try Data().write(to: second)
+        let replacement = try XCTUnwrap(WizardLoginReply(bin: directory, game: .wizardUS))
+        try Data(success.utf8).write(to: second, options: .atomic)
+        XCTAssertNil(replacement.result())
+    }
+
+    func testFamilyRequiresExistingLogBeforeSubmission() {
+        XCTAssertNil(WizardLoginReply(bin: directory, game: .wizardUS))
+        XCTAssertNil(WizardLoginReply(bin: directory, game: .pirateUS))
     }
 
     func testMissingDirectoryAndSymlinkAreUnknown() throws {

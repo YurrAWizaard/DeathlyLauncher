@@ -19,8 +19,6 @@ struct LauncherDialogs: View {
             case .closeGames: CloseGamesDialog(model: model, account: nil)
             case .unlock: GoldUnlockDialog(model: model)
             case .gold: GoldAppearanceDialog(model: model)
-            case .autoLogin:
-                AutoLoginDialog(model: model, cancel: { model.sheet = nil }, accept: { model.sheet = nil })
             }
         }
         .font(.system(size: 13))
@@ -94,7 +92,6 @@ private struct LauncherSettingsDialog: View {
     @State private var paths: [GameVersion: String] = [:]
     @State private var statuses: [GameVersion: InstallStatus] = [:]
     @State private var error: String?
-    @State private var confirmsRisk = false
 
     private var version: String {
         guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
@@ -131,25 +128,6 @@ private struct LauncherSettingsDialog: View {
                             .foregroundStyle(LauncherColor.muted)
                     }
                     Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Toggle("Enable automated login", isOn: Binding(
-                            get: { draft.autoLoginEnabled },
-                            set: { enabled in
-                                if enabled && !draft.autoLoginRiskAcknowledged {
-                                    confirmsRisk = true
-                                } else {
-                                    try? draft.setAutoLoginEnabled(enabled)
-                                }
-                            }
-                        ))
-                        .toggleStyle(.checkbox)
-                        .disabled(!WizardLogin.available && model.screenshots == nil && !draft.autoLoginEnabled)
-                        Text(WizardLogin.available || model.screenshots != nil
-                             ? "Experimental. Select one Wizard101 US account. Keep the official launcher in front."
-                             : "This build does not include the Wizard101 sign-in helper.")
-                            .foregroundStyle(LauncherColor.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     Text(version).font(.system(size: 11)).foregroundStyle(LauncherColor.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -177,16 +155,6 @@ private struct LauncherSettingsDialog: View {
                     ($0, discovery.status(for: $0, saved: initial[$0]))
                 })
             }.value
-        }
-        .sheet(isPresented: $confirmsRisk) {
-            AutoLoginDialog(
-                model: model,
-                cancel: { confirmsRisk = false },
-                accept: {
-                    try? draft.setAutoLoginEnabled(true, consent: .acceptedAccountRisk)
-                    confirmsRisk = false
-                }
-            )
         }
     }
 
@@ -654,23 +622,6 @@ private struct GoldAppearanceDialog: View {
                     .accessibilityLabel("\(reset) \(title.lowercased())")
             }
         }
-    }
-}
-
-private struct AutoLoginDialog: View {
-    @ObservedObject var model: LauncherModel
-    let cancel: () -> Void
-    let accept: () -> Void
-
-    var body: some View {
-        DialogFrame(model: model, title: "Enable automated login?") {
-            Text(AutoLoginConsent.riskNotice)
-            Text("For one selected Wizard101 US account, Launch will enter your saved credentials and submit once in the official launcher. A refusal or unconfirmed result pauses automatic sign-in for that account.")
-            DialogActions(model: model, title: "Enable automated login", cancelTitle: "Use manual sign-in", cancel: cancel, action: accept)
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(LauncherColor.text)
-        .background(LauncherColor.background)
     }
 }
 

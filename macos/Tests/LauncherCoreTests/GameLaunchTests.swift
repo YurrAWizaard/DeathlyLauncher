@@ -18,7 +18,8 @@ final class GameLaunchTests: XCTestCase {
             let guest = "C:\\ProgramData\\KingsIsle Entertainment\\\(game.game)\\Bin"
             XCTAssertEqual(plan.arguments[1], root.path + "/\(game.game)/Bottles/" + (game == .wizardUS ? "wizard101" : "pirate101_64"))
             XCTAssertEqual(plan.arguments[6], guest)
-            XCTAssertEqual(plan.arguments[8], guest + "\\" + (game == .wizardUS ? "WizardGraphicalClient.exe" : "Pirate.exe"))
+            XCTAssertEqual(plan.arguments[7], "--no-convert")
+            XCTAssertEqual(plan.arguments[9], guest + "\\" + (game == .wizardUS ? "WizardGraphicalClient.exe" : "Pirate.exe"))
             XCTAssertEqual(Array(plan.arguments.suffix(5)), ["-L", "login.us.\(game.game.lowercased()).com", "12000", "-A", "English"])
             XCTAssertEqual(plan.bin.lastPathComponent, "Bin")
         }

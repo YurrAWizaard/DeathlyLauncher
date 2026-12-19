@@ -49,7 +49,7 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         try await save("03-events")
         model.showsEvents = false
         model.showsActivity = true
-        model.report("Sample Wizard is ready for manual sign-in.")
+        model.report("Signed in to Wizard101.")
         try await save("04-activity")
         model.showsActivity = false
         guard let account = model.accounts.first else { throw CocoaError(.fileReadUnknown) }
@@ -61,7 +61,6 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         try await save("10-deathly-gold-sign-in", .unlock)
         model.unlockFixture()
         try await save("11-deathly-gold-appearance", .gold)
-        try await save("12-auto-login-warning", .autoLogin)
         model.prepareRunningFixture()
         try await save("13-close-game", .closeGame(account))
         try await save("14-close-games", .closeGames)

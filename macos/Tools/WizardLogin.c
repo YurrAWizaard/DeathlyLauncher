@@ -4,53 +4,66 @@
 #include <windows.h>
 #include <stdint.h>
 #include <wchar.h>
+#include <string.h>
 
-enum { MAX_FIELD_BYTES = 512, CONTROL_COUNT = 3 };
-static const int controlIDs[CONTROL_COUNT] = {1014, 1015, 1012};
+// Quick sign-in for directly started US standalone game clients, matching the
+// Windows DeathlyLauncher quick route. The client draws its own login screen,
+// so it has no child controls: characters go to its top-level window as
+// WM_CHAR, and Tab and Enter as whole key presses. Nothing depends on focus.
+enum { MAX_FIELD_BYTES = 512, CLEAR_COUNT = 40 };
+typedef struct {
+    const char *argument;
+    const WCHAR *windowClass;
+    const WCHAR *readyTitle;
+    const WCHAR *imagePath;
+} Profile;
+
+static const Profile profiles[] = {
+    {"wizardUS", L"Wizard Graphical Client", L"Wizard101",
+     L"C:\\ProgramData\\KingsIsle Entertainment\\Wizard101\\Bin\\WizardGraphicalClient.exe"},
+    {"pirateUS", L"Client", L"Pirate101",
+     L"C:\\ProgramData\\KingsIsle Entertainment\\Pirate101\\Bin\\Pirate.exe"}
+};
+static const Profile *profile;
+
+static const Profile *selectProfile(const char *argument)
+{
+    for (size_t index = 0; index < ARRAYSIZE(profiles); ++index) {
+        if (strcmp(argument, profiles[index].argument) == 0)
+            return &profiles[index];
+    }
+    return NULL;
+}
 
 typedef struct {
-    HWND dialog;
-    HWND controls[CONTROL_COUNT];
-    HWND focus;
-    DWORD inputTick;
+    HWND window;
     DWORD thread;
     DWORD pid;
     HANDLE process;
-    HANDLE job;
     FILETIME created;
-    char bank;
-} Form;
+} Client;
 
 static BOOL hasClass(HWND window, const WCHAR *expected)
 {
-    WCHAR name[32];
+    WCHAR name[64];
     return GetClassNameW(window, name, ARRAYSIZE(name)) &&
-           lstrcmpiW(name, expected) == 0;
+           lstrcmpW(name, expected) == 0;
 }
 
-static char imageBank(HANDLE process, DWORD pid)
+static BOOL clientImage(HANDLE process, BOOL *known)
 {
-#ifdef WIZARD_LOGIN_FIXTURE
-    (void)pid;
-    WCHAR current[1024], target[1024];
-    DWORD currentSize = ARRAYSIZE(current), targetSize = ARRAYSIZE(target);
-    if (!QueryFullProcessImageNameW(GetCurrentProcess(), 0, current, &currentSize) ||
-        !QueryFullProcessImageNameW(process, 0, target, &targetSize))
-        return 0;
-    return lstrcmpiW(current, target) == 0 ? 'A' : 0;
-#else
-    (void)pid;
     WCHAR path[1024];
     DWORD size = ARRAYSIZE(path);
-    if (!QueryFullProcessImageNameW(process, 0, path, &size))
-        return 0;
-    if (lstrcmpiW(path,
-                 L"C:\\ProgramData\\KingsIsle Entertainment\\Wizard101\\PatchClient\\BankA\\WizardLauncher.exe") == 0)
-        return 'A';
-    if (lstrcmpiW(path,
-                 L"C:\\ProgramData\\KingsIsle Entertainment\\Wizard101\\PatchClient\\BankB\\WizardLauncher.exe") == 0)
-        return 'B';
-    return 0;
+    *known = QueryFullProcessImageNameW(process, 0, path, &size);
+    if (!*known)
+        return FALSE;
+#ifdef WIZARD_LOGIN_FIXTURE
+    WCHAR current[1024];
+    DWORD currentSize = ARRAYSIZE(current);
+    return QueryFullProcessImageNameW(GetCurrentProcess(), 0, current, &currentSize) &&
+           lstrcmpiW(current, path) == 0;
+#else
+    return lstrcmpiW(path, profile->imagePath) == 0;
 #endif
 }
 
@@ -61,171 +74,132 @@ static BOOL processCreation(HANDLE process, FILETIME *created)
            GetProcessTimes(process, created, &exited, &kernel, &user);
 }
 
-static BOOL CALLBACK locateControl(HWND window, LPARAM context)
-{
-    Form *form = (Form *)context;
-    for (int index = 0; index < CONTROL_COUNT; ++index) {
-        if (GetDlgCtrlID(window) != controlIDs[index])
-            continue;
-        DWORD pid = 0;
-        DWORD thread = GetWindowThreadProcessId(window, &pid);
-        LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
-        if (form->controls[index] || thread != form->thread || pid != form->pid ||
-            !IsWindowVisible(window) ||
-            !hasClass(window, index == 2 ? L"Button" : L"Edit") ||
-            (index < 2 && (((style & ES_PASSWORD) != 0) != (index == 1) ||
-                           (style & ES_READONLY) || !IsWindowEnabled(window)))) {
-            form->controls[index] = NULL;
-            return FALSE;
-        }
-        form->controls[index] = window;
-    }
-    return TRUE;
-}
-
-static BOOL locateControls(Form *form)
-{
-    ZeroMemory(form->controls, sizeof form->controls);
-    // EnumChildWindows has no meaningful return value. The callback clears the
-    // failing slot before stopping enumeration.
-    EnumChildWindows(form->dialog, locateControl, (LPARAM)form);
-    return form->controls[0] && form->controls[1] && form->controls[2];
-}
-
-static BOOL belongsToJob(HANDLE process, HANDLE job)
-{
-    BOOL member = FALSE;
-    return IsProcessInJob(process, job, &member) && member;
-}
-
 typedef struct {
-    HANDLE job;
     HWND unique;
     BOOL ambiguous;
-} Dialogs;
+} Windows;
 
-static BOOL CALLBACK locateDialog(HWND window, LPARAM context)
+static BOOL CALLBACK locateWindow(HWND window, LPARAM context)
 {
-    Dialogs *dialogs = (Dialogs *)context;
-    if (!IsWindowVisible(window) || !hasClass(window, L"#32770"))
+    Windows *windows = (Windows *)context;
+    // The splash screen has its own class and is never a login target.
+    if (!IsWindowVisible(window) || !hasClass(window, profile->windowClass))
         return TRUE;
-    Form candidate = {0};
-    candidate.dialog = window;
-    candidate.thread = GetWindowThreadProcessId(window, &candidate.pid);
-    if (!candidate.thread)
-        return TRUE;
-    HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, candidate.pid);
-    if (!process)
-        return TRUE;
-    BOOL matches = belongsToJob(process, dialogs->job) && imageBank(process, candidate.pid) != 0;
+    DWORD pid = 0;
+    if (!GetWindowThreadProcessId(window, &pid)) {
+        windows->ambiguous = TRUE;
+        return FALSE;
+    }
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) {
+        windows->ambiguous = TRUE;
+        return FALSE;
+    }
+    BOOL known = FALSE;
+    BOOL matches = clientImage(process, &known);
     CloseHandle(process);
+    if (!known) {
+        windows->ambiguous = TRUE;
+        return FALSE;
+    }
     if (!matches)
         return TRUE;
-    if (dialogs->unique) {
-        dialogs->ambiguous = TRUE;
+    if (windows->unique) {
+        windows->ambiguous = TRUE;
         return FALSE;
     }
-    dialogs->unique = window;
+    windows->unique = window;
     return TRUE;
 }
 
-static HWND uniqueDialog(HANDLE job)
+// Exactly one visible game window from the installed client. With two the
+// credentials could reach the wrong account, so stop instead.
+static HWND uniqueWindow(BOOL *ambiguous)
 {
-    Dialogs dialogs = {.job = job};
-    if (!EnumWindows(locateDialog, (LPARAM)&dialogs) || dialogs.ambiguous)
-        return NULL;
-    return dialogs.unique;
+    Windows windows = {0};
+    BOOL enumerated = EnumWindows(locateWindow, (LPARAM)&windows);
+    *ambiguous = windows.ambiguous || !enumerated;
+    return *ambiguous ? NULL : windows.unique;
 }
 
-static BOOL currentFocus(const Form *form, HWND *focus, DWORD *inputTick)
+static BOOL inspectClient(Client *client, BOOL *ambiguous)
 {
-    GUITHREADINFO gui = {.cbSize = sizeof gui};
-    LASTINPUTINFO input = {.cbSize = sizeof input};
-    if (!GetGUIThreadInfo(form->thread, &gui) || !GetLastInputInfo(&input) ||
-        gui.hwndActive != form->dialog || !gui.hwndFocus ||
-        !IsChild(form->dialog, gui.hwndFocus) || (gui.flags & ~GUI_CARETBLINKING) ||
-        GetForegroundWindow() != form->dialog)
+    client->window = uniqueWindow(ambiguous);
+    if (!client->window)
         return FALSE;
-    *focus = gui.hwndFocus;
-    *inputTick = input.dwTime;
-    return TRUE;
+    client->thread = GetWindowThreadProcessId(client->window, &client->pid);
+    if (!client->thread)
+        return FALSE;
+    client->process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
+                                  FALSE, client->pid);
+    BOOL known = FALSE;
+    return client->process && clientImage(client->process, &known) &&
+           processCreation(client->process, &client->created);
 }
 
-static BOOL inspectForm(Form *form, HANDLE job)
+static BOOL unchanged(const Client *client)
 {
-    form->job = job;
-    form->dialog = uniqueDialog(job);
-    if (!form->dialog || GetForegroundWindow() != form->dialog)
-        return FALSE;
-    form->thread = GetWindowThreadProcessId(form->dialog, &form->pid);
-    form->process = OpenProcess(PROCESS_QUERY_INFORMATION | SYNCHRONIZE,
-                                FALSE, form->pid);
-    if (!form->process)
-        return FALSE;
-    form->bank = imageBank(form->process, form->pid);
-    return form->bank && belongsToJob(form->process, form->job) &&
-           processCreation(form->process, &form->created) && locateControls(form) &&
-           currentFocus(form, &form->focus, &form->inputTick);
-}
-
-static BOOL unchanged(const Form *form)
-{
-    Form current = *form;
     FILETIME created;
     DWORD pid = 0;
-    if (GetForegroundWindow() != form->dialog || uniqueDialog(form->job) != form->dialog ||
-        GetWindowThreadProcessId(form->dialog, &pid) != form->thread || pid != form->pid ||
-        !belongsToJob(form->process, form->job) || !processCreation(form->process, &created) ||
-        CompareFileTime(&created, &form->created) != 0 ||
-        !locateControls(&current))
-        return FALSE;
-    for (int index = 0; index < CONTROL_COUNT; ++index) {
-        if (current.controls[index] != form->controls[index])
+    BOOL ambiguous = FALSE, known = FALSE;
+    return IsWindow(client->window) && IsWindowVisible(client->window) &&
+           uniqueWindow(&ambiguous) == client->window &&
+           GetWindowThreadProcessId(client->window, &pid) == client->thread &&
+           pid == client->pid && clientImage(client->process, &known) && processCreation(client->process, &created) &&
+           CompareFileTime(&created, &client->created) == 0;
+}
+
+static BOOL titleReady(HWND window)
+{
+    WCHAR title[32];
+    return GetWindowTextW(window, title, ARRAYSIZE(title)) &&
+           lstrcmpW(title, profile->readyTitle) == 0;
+}
+
+static BOOL post(const Client *client, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    DWORD_PTR ignored = 0;
+    // A loading game can be slow to answer. Abort rather than type blind.
+    return unchanged(client) && titleReady(client->window) &&
+           SendMessageTimeoutW(client->window, message, wparam, lparam,
+                               SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+                               5000, &ignored) != 0;
+}
+
+static BOOL typeText(const Client *client, const WCHAR *text)
+{
+    for (const WCHAR *c = text; *c; ++c) {
+        if (!post(client, WM_CHAR, (WPARAM)*c, 0))
             return FALSE;
     }
-    return currentFocus(form, &current.focus, &current.inputTick) &&
-           current.focus == form->focus && current.inputTick == form->inputTick;
+    return TRUE;
 }
 
-static BOOL sendControl(HWND control, UINT message, LPARAM data, DWORD_PTR *result)
+// Clears a remembered value before typing, so it is replaced, not appended to.
+static BOOL clearField(const Client *client)
 {
-    return SendMessageTimeoutW(control, message, 0, data,
-                              SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
-                              500, result) != 0;
-}
-
-static BOOL pristine(const Form *form)
-{
-    for (int index = 0; index < 2; ++index) {
-        DWORD_PTR modified = 0, mask = 0;
-        if (!unchanged(form) ||
-            !sendControl(form->controls[index], EM_GETMODIFY, 0, &modified) || modified ||
-            !sendControl(form->controls[index], EM_GETPASSWORDCHAR, 0, &mask) ||
-            ((mask != 0) != (index == 1)))
+    for (int index = 0; index < CLEAR_COUNT; ++index) {
+        if (!post(client, WM_CHAR, VK_BACK, 0))
             return FALSE;
     }
-    DWORD_PTR passwordLength = 0;
-    return unchanged(form) &&
-           sendControl(form->controls[1], WM_GETTEXTLENGTH, 0, &passwordLength) &&
-           passwordLength == 0;
+    return TRUE;
 }
 
-static BOOL submit(const Form *form, const WCHAR *username, const WCHAR *password)
+// The login screen moves between fields on Tab going down and ignores a Tab
+// that arrives as WM_CHAR alone, so send the whole key press.
+static BOOL pressKey(const Client *client, WPARAM key)
 {
-    DWORD_PTR result = 0;
-    DWORD_PTR userLength = 0, passwordLength = 0;
-    return pristine(form) &&
-           unchanged(form) &&
-           sendControl(form->controls[0], WM_SETTEXT, (LPARAM)username, &result) && result &&
-           unchanged(form) &&
-           sendControl(form->controls[1], WM_SETTEXT, (LPARAM)password, &result) && result &&
-           unchanged(form) &&
-           sendControl(form->controls[0], WM_GETTEXTLENGTH, 0, &userLength) &&
-           userLength == (DWORD_PTR)lstrlenW(username) && unchanged(form) &&
-           sendControl(form->controls[1], WM_GETTEXTLENGTH, 0, &passwordLength) &&
-           passwordLength == (DWORD_PTR)lstrlenW(password) &&
-           IsWindowEnabled(form->controls[2]) && unchanged(form) &&
-           sendControl(form->controls[2], BM_CLICK, 0, &result);
+    return post(client, WM_KEYDOWN, key, 1) &&
+           post(client, WM_CHAR, key, 1) &&
+           post(client, WM_KEYUP, key, (LPARAM)0xC0000001);
+}
+
+static BOOL submit(const Client *client, const WCHAR *username, const WCHAR *password)
+{
+    return unchanged(client) && clearField(client) && typeText(client, username) &&
+           unchanged(client) && pressKey(client, VK_TAB) &&
+           unchanged(client) && clearField(client) && typeText(client, password) &&
+           unchanged(client) && pressKey(client, VK_RETURN);
 }
 
 static BOOL readInput(HANDLE input, BYTE *data, DWORD length)
@@ -249,7 +223,7 @@ static uint32_t fieldLength(const BYTE *bytes)
 static BOOL decodeField(const BYTE *bytes, DWORD length, WCHAR *value)
 {
     for (DWORD index = 0; index < length; ++index) {
-        if (bytes[index] == 0 || bytes[index] == '\r' || bytes[index] == '\n')
+        if (bytes[index] < 32 || bytes[index] == 127)
             return FALSE;
     }
     return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, (const char *)bytes,
@@ -287,20 +261,20 @@ static DWORD WINAPI readPacket(LPVOID context)
     return received ? 0 : 1;
 }
 
-static BOOL receiveAndSubmit(HANDLE input, const Form *form)
+static BOOL receiveAndSubmit(HANDLE input, const Client *client)
 {
     // Wine reports inherited Unix stdio as FILE_TYPE_PIPE but may implement
     // only synchronous ReadFile on it. Keep waiting off the verification thread.
     static Packet packet;
     packet.input = input;
     InitializeSRWLock(&packet.lock);
-    ULONGLONG deadline = GetTickCount64() + 12000;
+    ULONGLONG deadline = GetTickCount64() + 30000;
     HANDLE worker = CreateThread(NULL, 0, readPacket, &packet, 0, NULL);
     if (!worker)
         return FALSE;
 
     DWORD state = WAIT_TIMEOUT;
-    while (GetTickCount64() < deadline && unchanged(form)) {
+    while (GetTickCount64() < deadline && unchanged(client) && titleReady(client->window)) {
         state = WaitForSingleObject(worker, 25);
         if (state != WAIT_TIMEOUT)
             break;
@@ -335,14 +309,56 @@ static BOOL receiveAndSubmit(HANDLE input, const Form *form)
     BOOL sent = FALSE;
     WCHAR username[MAX_FIELD_BYTES + 1] = {0};
     WCHAR password[MAX_FIELD_BYTES + 1] = {0};
-    if (received && GetTickCount64() < deadline && unchanged(form) &&
-        decodeField(packet.bytes, packet.userLength, username) &&
-        decodeField(packet.bytes + packet.userLength, packet.passLength, password))
-        sent = submit(form, username, password);
+    if (received && decodeField(packet.bytes, packet.userLength, username) &&
+        decodeField(packet.bytes + packet.userLength, packet.passLength, password)) {
+        // Like Windows: let the login screen finish drawing before typing.
+        ULONGLONG settle = GetTickCount64() + 1500;
+        while (GetTickCount64() < settle && unchanged(client) && titleReady(client->window))
+            Sleep(25);
+        sent = GetTickCount64() >= settle && submit(client, username, password);
+    }
     SecureZeroMemory(&packet, sizeof packet);
     SecureZeroMemory(username, sizeof username);
     SecureZeroMemory(password, sizeof password);
     return sent;
+}
+
+// Poll until one game window exists, then require a stable ready title.
+// Abort if a target changes or multiple game windows exist.
+static BOOL awaitClient(Client *client, ULONGLONG deadline)
+{
+    while (GetTickCount64() < deadline) {
+        ZeroMemory(client, sizeof *client);
+        BOOL ambiguous = FALSE;
+        if (inspectClient(client, &ambiguous)) {
+            ULONGLONG titleDeadline = GetTickCount64() + 60000;
+            ULONGLONG stableUntil = 0;
+            while (GetTickCount64() < deadline) {
+                if (!unchanged(client))
+                    break;
+                if (titleReady(client->window)) {
+                    if (!stableUntil)
+                        stableUntil = GetTickCount64() + 750;
+                    if (GetTickCount64() >= stableUntil)
+                        return TRUE;
+                } else if (stableUntil || GetTickCount64() >= titleDeadline) {
+                    break;
+                }
+                Sleep(25);
+            }
+            CloseHandle(client->process);
+            ZeroMemory(client, sizeof *client);
+            return FALSE;
+        }
+        if (client->process)
+            CloseHandle(client->process);
+        BOOL targetDisappeared = client->window != NULL;
+        ZeroMemory(client, sizeof *client);
+        if (ambiguous || targetDisappeared)
+            return FALSE;
+        Sleep(250);
+    }
+    return FALSE;
 }
 
 #ifndef WIZARD_LOGIN_FIXTURE
@@ -352,68 +368,20 @@ static BOOL status(HANDLE output, const char *line, DWORD length)
     return WriteFile(output, line, length, &written, NULL) && written == length;
 }
 
-static HANDLE startWizard(void)
-{
-    static const WCHAR application[] =
-        L"C:\\ProgramData\\KingsIsle Entertainment\\Wizard101\\Wizard101.exe";
-    static const WCHAR directory[] =
-        L"C:\\ProgramData\\KingsIsle Entertainment\\Wizard101";
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    if (!job)
-        return NULL;
-
-    STARTUPINFOW startup = {.cb = sizeof startup};
-    PROCESS_INFORMATION child = {0};
-    if (!CreateProcessW(application, NULL, NULL, NULL, FALSE, CREATE_SUSPENDED,
-                        NULL, directory, &startup, &child)) {
-        CloseHandle(job);
-        return NULL;
-    }
-
-    // Assign before the bootstrapper can start a patcher. Even if assignment
-    // fails, let the bootstrapper run normally and stop the sign-in helper.
-    BOOL assigned = AssignProcessToJobObject(job, child.hProcess);
-    BOOL resumed = ResumeThread(child.hThread) != (DWORD)-1;
-    CloseHandle(child.hThread);
-    CloseHandle(child.hProcess);
-    if (!assigned || !resumed) {
-        CloseHandle(job);
-        return NULL;
-    }
-    return job;
-}
-
 int main(int argc, char **argv)
 {
-    (void)argv;
+    profile = argc == 2 ? selectProfile(argv[1]) : NULL;
     HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
     HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
-    ULONGLONG deadline = GetTickCount64() + 60000;
     BOOL sent = FALSE;
-    HANDLE job = NULL;
-    if (argc == 1 && GetFileType(input) == FILE_TYPE_PIPE && GetFileType(output) == FILE_TYPE_PIPE)
-        job = startWizard();
-    if (job) {
-        while (GetTickCount64() < deadline) {
-            Form form = {0};
-            if (inspectForm(&form, job)) {
-                ULONGLONG stableUntil = GetTickCount64() + 750;
-                while (GetTickCount64() < stableUntil && unchanged(&form))
-                    Sleep(25);
-                if (GetTickCount64() < deadline && GetTickCount64() >= stableUntil &&
-                    pristine(&form) &&
-                    status(output, form.bank == 'A' ? "DLREADYA\n" : "DLREADYB\n", 9))
-                    sent = receiveAndSubmit(input, &form);
-                CloseHandle(form.process);
-                break;
-            }
-            if (form.process)
-                CloseHandle(form.process);
-            Sleep(50);
+    if (profile && GetFileType(input) == FILE_TYPE_PIPE && GetFileType(output) == FILE_TYPE_PIPE) {
+        Client client = {0};
+        if (awaitClient(&client, GetTickCount64() + 120000)) {
+            if (status(output, "DLREADYC\n", 9))
+                sent = receiveAndSubmit(input, &client);
+            CloseHandle(client.process);
         }
     }
-    if (job)
-        CloseHandle(job);
     status(output, sent ? "DLSENT\n" : "DLSTOP\n", 7);
     return sent ? 0 : 1;
 }

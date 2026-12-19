@@ -15,8 +15,8 @@ Required release environment variables:
   DEATHLY_PROVISIONING_PROFILE   Path to the Developer ID provisioning profile
   DEATHLY_NOTARY_PROFILE   Stored notarytool Keychain profile name
   DEATHLY_SPARKLE_PUBLIC_KEY   Base64 EdDSA public key from generate_keys -p
+  DEATHLY_ZIG              path to Zig 0.13.0 (optional for manual-only local builds)
 Optional:
-  DEATHLY_ZIG              path to Zig 0.13.0 for the experimental Wizard101 login helper
   DEATHLY_SPARKLE_ACCOUNT   Sparkle signing Keychain account (default: deathlylauncher)
 HELP
 }
@@ -57,6 +57,7 @@ feed_name="DeathlyLauncher-macOS.xml"
 [[ ! -e "$output" ]] || fail "Output already exists at $output."
 sign_options=(--force --sign - --timestamp=none)
 if [[ "$mode" == release ]]; then
+    : "${DEATHLY_ZIG:?Set the Zig 0.13.0 executable path for quick sign-in.}"
     : "${DEATHLY_SIGNING_IDENTITY:?Set the Developer ID Application certificate name.}"
     : "${DEATHLY_PROVISIONING_PROFILE:?Set the Developer ID provisioning profile path.}"
     : "${DEATHLY_NOTARY_PROFILE:?Set the notarytool Keychain profile name.}"
@@ -103,12 +104,15 @@ if [[ "$mode" == local ]]; then
     plutil -insert DLUseLocalDeviceKeychain -bool YES "$info"
 fi
 if [[ -n "${DEATHLY_ZIG:-}" ]]; then
-    [[ "$("$DEATHLY_ZIG" version)" == "0.13.0" ]] || fail "Wizard login requires Zig 0.13.0."
+    [[ "$("$DEATHLY_ZIG" version)" == "0.13.0" ]] || fail "Quick sign-in requires Zig 0.13.0."
     helper="$resources/WizardLogin.exe"
     "$DEATHLY_ZIG" cc -target x86_64-windows-gnu -Os -s -Wall -Wextra -Werror \
         "$package_dir/Tools/WizardLogin.c" -luser32 -o "$helper"
     digest="$(shasum -a 256 "$helper" | awk '{print $1}')"
+    [[ -s "$helper" && "$digest" =~ ^[0-9a-f]{64}$ ]] || fail "Quick sign-in helper is missing or invalid."
     plutil -insert DLWizardLoginSHA256 -string "$digest" "$info"
+else
+    printf 'Building a manual sign-in only app (DEATHLY_ZIG is unset).\n'
 fi
 cp "$repo_dir/Assets/DeathlyLogo.png" "$resources/DeathlyLogo.png"
 iconset="$work_dir/DeathlyLauncher.iconset"
@@ -159,6 +163,11 @@ codesign "${sign_options[@]}" "$sparkle_version/Updater.app"
 codesign "${sign_options[@]}" "$framework"
 codesign "${sign_options[@]}" ${app_sign_options[@]+"${app_sign_options[@]}"} "$app"
 codesign --verify --deep --strict "$app"
+if [[ "$mode" == release || -n "${DEATHLY_ZIG:-}" ]]; then
+    [[ -s "$resources/WizardLogin.exe" ]] || fail "Quick sign-in helper is missing."
+    [[ "$(plutil -extract DLWizardLoginSHA256 raw -o - "$info")" == "$(shasum -a 256 "$resources/WizardLogin.exe" | awk '{print $1}')" ]] ||
+        fail "Quick sign-in helper digest does not match."
+fi
 
 if [[ "$mode" == release ]]; then
     signed_team="$(codesign -dvv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')"

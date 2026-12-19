@@ -11,23 +11,29 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
     public let username: String
     public let game: GameVersion
     public let autoLoginRefused: Bool
+    fileprivate let credentialRevision: UUID?
+    fileprivate let loginReservation: UUID?
 
     fileprivate init(
         id: UUID = UUID(),
         displayName: String,
         username: String,
         game: GameVersion,
-        autoLoginRefused: Bool = false
+        autoLoginRefused: Bool = false,
+        credentialRevision: UUID? = UUID(),
+        loginReservation: UUID? = nil
     ) {
         self.id = id
         self.displayName = displayName
         self.username = username
         self.game = game
         self.autoLoginRefused = autoLoginRefused
+        self.credentialRevision = credentialRevision
+        self.loginReservation = loginReservation
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, displayName, username, game, autoLoginRefused
+        case id, displayName, username, game, autoLoginRefused, credentialRevision, loginReservation
     }
 
     public init(from decoder: Decoder) throws {
@@ -37,17 +43,13 @@ public struct Account: Codable, Equatable, Identifiable, Sendable {
         username = try values.decode(String.self, forKey: .username)
         game = try values.decodeIfPresent(GameVersion.self, forKey: .game) ?? .wizardUS
         autoLoginRefused = try values.decodeIfPresent(Bool.self, forKey: .autoLoginRefused) ?? false
+        credentialRevision = try values.decodeIfPresent(UUID.self, forKey: .credentialRevision)
+        loginReservation = try values.decodeIfPresent(UUID.self, forKey: .loginReservation)
     }
 
-    public func permitsAutoLogin(in settings: LauncherSettings) -> Bool {
-        settings.autoLoginEnabled && settings.autoLoginRiskAcknowledged && !autoLoginRefused
+    public var permitsAutoLogin: Bool {
+        game.hasOfficialMacClient && !autoLoginRefused
     }
-}
-
-public enum AutoLoginConsent: Sendable {
-    public static let riskNotice = "Automated login may flag or lock your game account."
-
-    case acceptedAccountRisk
 }
 
 public enum AccountPasswordStatus: Equatable, Sendable {
@@ -69,7 +71,7 @@ public enum AccountStoreError: Error, Equatable {
     case secretWriteFailed
     case secretRemovalFailed
     case secretRollbackFailed
-    case autoLoginConsentRequired
+    case loginAccountChanged
 }
 
 public struct AccountStore: Sendable {
@@ -120,9 +122,13 @@ public struct AccountStore: Sendable {
         try Self.lock.withLock {
             var accounts = try readMetadata()
             let index = try accountIndex(id, in: accounts)
+            // Saving a new password is the deliberate way to retry automatic
+            // sign-in after a refused or unconfirmed attempt.
             let account = Account(
                 id: id, displayName: displayName, username: username, game: game,
-                autoLoginRefused: accounts[index].autoLoginRefused
+                autoLoginRefused: password.isEmpty ? accounts[index].autoLoginRefused : false,
+                credentialRevision: password.isEmpty ? accounts[index].credentialRevision : UUID(),
+                loginReservation: password.isEmpty ? accounts[index].loginReservation : nil
             )
             try validate(account, among: accounts)
             accounts[index] = account
@@ -172,33 +178,59 @@ public struct AccountStore: Sendable {
             guard !current.autoLoginRefused else { return }
             accounts[index] = Account(
                 id: id, displayName: current.displayName, username: current.username,
-                game: current.game, autoLoginRefused: true
+                game: current.game, autoLoginRefused: true, credentialRevision: current.credentialRevision
             )
             try saveMetadata(accounts)
         }
     }
 
+    // The account may have changed while waiting for the client to become ready.
+    public func revealPassword(for account: Account) throws -> String {
+        try Self.lock.withLock {
+            let accounts = try readMetadata()
+            let index = try accountIndex(account.id, in: accounts)
+            guard accounts[index] == account, account.game.hasOfficialMacClient, !account.autoLoginRefused else {
+                throw AccountStoreError.loginAccountChanged
+            }
+            return try readPassword(id: account.id)
+        }
+    }
+
     // Persist a one-attempt stop before handing any bytes to the verified form.
     // A crash, warning, timeout or ambiguous response leaves it in place.
-    func reserveWizardLogin(_ account: Account) throws {
-        try setWizardLoginHold(account, held: true)
+    func reserveGameLogin(_ account: Account, password: String) throws -> UUID {
+        try Self.lock.withLock {
+            var accounts = try readMetadata()
+            let index = try accountIndex(account.id, in: accounts)
+            guard accounts[index] == account, account.game.hasOfficialMacClient, !account.autoLoginRefused,
+                  try readSecret(account.id) == Data(password.utf8), !password.isEmpty else {
+                throw AccountStoreError.loginAccountChanged
+            }
+            let reservation = UUID()
+            accounts[index] = Account(
+                id: account.id, displayName: account.displayName, username: account.username,
+                game: account.game, autoLoginRefused: true, credentialRevision: account.credentialRevision,
+                loginReservation: reservation
+            )
+            try saveMetadata(accounts)
+            return reservation
+        }
     }
 
-    func confirmWizardLogin(_ account: Account) throws {
-        try setWizardLoginHold(account, held: false)
-    }
-
-    private func setWizardLoginHold(_ account: Account, held: Bool) throws {
+    func confirmGameLogin(_ account: Account, reservation: UUID) throws {
         try Self.lock.withLock {
             var accounts = try readMetadata()
             let index = try accountIndex(account.id, in: accounts)
             let current = accounts[index]
-            guard current.game == .wizardUS, !account.autoLoginRefused,
-                  current.username == account.username, current.autoLoginRefused != held else {
-                throw AccountStoreError.autoLoginConsentRequired
+            guard current.autoLoginRefused, current.loginReservation == reservation,
+                  current.game == account.game, current.username == account.username,
+                  current.credentialRevision == account.credentialRevision else {
+                throw AccountStoreError.loginAccountChanged
             }
-            accounts[index] = Account(id: current.id, displayName: current.displayName,
-                                      username: current.username, game: current.game, autoLoginRefused: held)
+            accounts[index] = Account(
+                id: current.id, displayName: current.displayName, username: current.username,
+                game: current.game, credentialRevision: current.credentialRevision
+            )
             try saveMetadata(accounts)
         }
     }

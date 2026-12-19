@@ -46,3 +46,49 @@ Reproduce from the repository root using [the build instructions](README.md) and
 | Build 9 foreground check | FAIL | Native process inactive in three samples despite Wine readiness. |
 | Universal local package | PASS | Both architectures, strict signature verification, matching helper digest and verified DMG. |
 | Build 10 foreground handoff and live login | NOT TESTED | Existing launcher blocked a new run. Close it before testing. Check Activity for the specific stop reason. |
+
+## Build 11
+
+Build 10 never typed credentials. The macOS unified log showed two `WizardLauncher.exe` registrations during startup and Finder taking focus, and the account hold was never reserved. Both the single-patcher check during the READY wait and the foreground requirements stopped the attempt before the Keychain read. Outcomes reached only the in-memory Activity list.
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| Swift tests and package build | PASS | 73 tests with zero failures. New cases cover the bank handoff overlap and patcher settling. |
+| Isolated Wine dummy dialog | PASS | Run with the Wizard101 wrapper's `wineloader64` in a throwaway prefix. Fields were filled with the dialog's foreground moved elsewhere. A user-edited field, a disabled Login button and ambiguous controls prevented submission. The EN_CHANGE nudge enabled a gated Login button. The build 10 helper fails the same fixture. |
+| Universal local package | PASS | Strict signature verification and matching helper digest. |
+| Live automated sign-in and client handoff | NOT TESTED | Close every Wizard101 window, launch one account from build 11, then check Activity and `Logs/launcher-*.log` for the recorded outcome. |
+
+## Build 12
+
+Build 11 still opened the official KingsIsle launcher, because automatic sign-in started `Wizard101.exe` and filled the patcher dialog. The Windows quick route instead starts `WizardGraphicalClient.exe` directly and types into the game's own login screen. Build 12 matches it. The existing direct start and version check run first. The helper then finds the single `Wizard Graphical Client` window from the installed client and waits for its `Wizard101` title. It sends WM_CHAR text with 40 backspaces before each field, and Tab and Enter as whole key presses. The result comes from `LOGIN RESPONSE: Error=N` in `Bin/WizardClient.log`.
+
+| Scope | Result | Evidence |
+| --- | --- | --- |
+| Swift tests and package build | PASS | 72 tests with zero failures. Client-log tests cover success, nonzero refusal, out-of-date precedence and unrelated login lines. Strict signature and matching helper digest. |
+| Isolated Wine fake client | PASS | A custom-drawn window with no child controls received a remembered-username clear, username, Tab key press, password and Enter while unfocused. Two game windows and a window closed before typing prevented input. |
+| Live quick sign-in | NOT TESTED | Close every Wizard101 window, launch one account from build 12, then check Activity and `Logs/launcher-*.log`. |
+
+## Build 13
+
+Review fixes on top of build 12, with the same helper source. Build 13 makes one cooperative request to bring the verified client forward before typing. It never types into a client the version check found out of date. An out-of-date result releases the account's pause. Saving a new password with Edit now clears a paused account. Previously no path in the app could resume it. 72 tests pass, and the package has a strict signature and a matching helper digest. Live quick sign-in is NOT TESTED.
+
+## Build 14
+
+Build 12 live run (15:31): the direct client opened and the helper ran, but the result was unconfirmed after 15 seconds. The client log shows the window titled `Wizard101` from its first second, but the patch check and login screen finished about 26 seconds later (`CLIENT Patched ()`). Typing on the title alone therefore happened during loading. On Windows, the quick route's version check covers this wait. Build 14 waits for a fresh `CLIENT Patched ()` line, checks the version again, waits 2 seconds, and only then starts the helper. No attempt is reserved before that point. 73 tests pass, and the package has a strict signature and a matching helper digest. Live quick sign-in is NOT TESTED.
+
+## Build 15 — default US quick sign-in
+
+**Launch & Sign In** replaces the Wizard101-only preference. The queue handles both US standalone games in selection order. Manual launch stays in Settings. The app avoids automated input when more than one client of the same game can own the log.
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Swift package | PASS | 82 tests, zero failures. Includes migration, holds, stale credentials, profile arguments, readiness and log attribution. |
+| Diagnostic tool | PASS | Python diagnostic test passed. |
+| Windows helper | PASS | Both synthetic game profiles passed under isolated Wine. Used fixture text only. |
+| Universal local package | PASS | Build 15 passed architecture, strict signature, bundled helper digest and DMG checks. |
+| UI | PASS | Captured 16 screens with temporary fixture accounts. The main account view shows the risk notice and Launch & Sign In button. |
+| Direct client startup | PASS | Both installed clients matched the helper's window and executable checks with empty input. Pirate101 initially rejected the English locale because Wine converted it to a path. With --no-convert, the client reported the matching server revision and completed the initial patch check. |
+| Swift coordinator with packaged helper | PASS | A temporary harness using production GameLogin and the build 15 helper reached the empty fixture credential store on each installed game. Both reported fresh readiness and matching revisions. Both stopped before sending input, left no hold and closed the verified test session. |
+| Real credentials and live server outcome | NOT TESTED | No real credentials used. Successful sign-in, rejection handling on a live server, and mixed-game end-to-end login remain unverified. |
+
+For a release check, launch one saved test account for each installed game, then a mixed queue in both orders. Verify the expected account in each game and one attempt per selection. Use fixtures for refusals, ambiguous windows and timeouts. Avoid deliberate live login failures. Check manual launch separately.

@@ -12,7 +12,7 @@ struct LauncherActivity: Identifiable {
 
 enum LauncherSheet: Identifiable {
     case closeGame(Account), closeGames
-    case settings, account(Account?), password(Account), remove(Account), unlock, gold, autoLogin
+    case settings, account(Account?), password(Account), remove(Account), unlock, gold
 
     var id: String {
         switch self {
@@ -24,7 +24,6 @@ enum LauncherSheet: Identifiable {
         case .remove(let account): "remove-\(account.id)"
         case .unlock: "unlock"
         case .gold: "gold"
-        case .autoLogin: "auto-login"
         }
     }
 }
@@ -52,6 +51,7 @@ final class LauncherModel: ObservableObject {
     let directory: URL
     let screenshots: URL?
     let supportsPasswordStorage: Bool
+    let hasLoginHelper: Bool
     private let settingsStore: SettingsStore
     private let accountStore: AccountStore
     private let themeStore: GoldThemeStore
@@ -70,6 +70,7 @@ final class LauncherModel: ObservableObject {
         let secrets: any SecretStore = screenshots == nil ? keychain : FixtureSecrets()
         self.directory = directory
         self.screenshots = screenshots
+        hasLoginHelper = screenshots != nil || GameLogin.available
         settingsStore = SettingsStore(directory: directory)
         accountStore = AccountStore(directory: directory, secrets: secrets)
         themeStore = GoldThemeStore(directory: directory)
@@ -379,6 +380,10 @@ final class LauncherModel: ObservableObject {
 
     private func begin(_ requests: [(UUID, GameVersion)]) {
         guard screenshots == nil, !isLaunching, !isClosing else { return }
+        // Only accounts present at the time of the click may supply credentials.
+        // Manual requests use separate IDs and never enter the sign-in path.
+        let queued = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let locations = settings.installLocations
         showsActivity = true
         isLaunching = true
         Task {
@@ -389,7 +394,14 @@ final class LauncherModel: ObservableObject {
                     report("\(game.label) skipped to avoid a duplicate launch.", .warning)
                     continue
                 }
-                let saved = settings.installLocations[game]
+                let saved = locations[game]
+                let account = queued[id]
+                guard settings.installLocations[game] == saved,
+                      manualIDs[game] == id || (account?.game == game && selected.contains(id)
+                          && accounts.first(where: { $0.id == id }) == account) else {
+                    report("Skipped \(game.label) because its account or install location changed.", .warning)
+                    continue
+                }
                 let plan = await Task.detached { () -> GameLaunch? in
                     guard case let .candidate(url) = InstallDiscovery().status(for: game, saved: saved),
                           let plan = GameLaunch(game: game, app: url), plan.verifiedPublisher() else { return nil }
@@ -400,55 +412,17 @@ final class LauncherModel: ObservableObject {
                     blocked.insert(game)
                     continue
                 }
-                if settings.autoLoginEnabled, game == .wizardUS,
-                   let account = accounts.first(where: { $0.id == id }) {
-                    if selected != [account.id] || requests.count != 1 || !account.permitsAutoLogin(in: settings) {
-                        report("Automatic sign-in requires one eligible Wizard101 US account. Using manual sign-in.", .warning)
+                var quickAccount: Account?
+                if let account {
+                    if !account.permitsAutoLogin {
+                        report("Sign-in is paused. Save the password again with Edit to resume.", .warning)
+                    } else if !hasLoginHelper {
+                        record(.gameLoginManual, .warning)
                     } else {
-                        let result = await WizardLogin.attempt(plan, account: account, store: accountStore,
-                            enabled: {
-                                self.selected == [account.id] && account.permitsAutoLogin(in: self.settings)
-                                    && self.accounts.contains(account) && self.settings.installLocations[game] == saved
-                            },
-                            report: { self.report($0) })
-                        if let refreshed = try? accountStore.load() { accounts = refreshed }
-                        switch result {
-                        case .running(let session):
-                            sessions[id] = session
-                            running.insert(id)
-                            monitor(session, id: id)
-                            report("Wizard101 started from the official launcher.")
-                            continue
-                        case .existing:
-                            report("Close the existing Wizard101 launcher or client before starting automatic sign-in.", .warning)
-                            continue
-                        case .focus:
-                            report("Wizard101 did not stay in front. No credentials sent. Use Reveal password.", .warning)
-                            continue
-                        case .keychain:
-                            report("Could not prepare saved credentials. Check Keychain access using Reveal password.", .warning)
-                            continue
-                        case .logUnavailable:
-                            report("Cannot monitor the official launcher's login result. Sign in manually.", .warning)
-                            continue
-                        case .unverified:
-                            report("Wizard101 process or helper verification failed. No credentials sent.", .warning)
-                            continue
-                        case .stopped:
-                            report("Could not verify the focused Wizard101 form. Sign in manually using Reveal password.", .warning)
-                            continue
-                        case .refused:
-                            report("Login refused or flagged. Automatic sign-in is disabled for this account. Use Reveal password.", .warning)
-                            continue
-                        case .unknown, .accepted:
-                            report("Finish in the official launcher. The game handoff was not confirmed. Automatic sign-in is paused for this account.", .warning)
-                            continue
-                        case .manual:
-                            report("Automatic sign-in is unavailable. Starting the game for manual sign-in.", .warning)
-                        }
+                        quickAccount = account
                     }
                 }
-                report("Starting \(game.label). Sign in manually.")
+                report(quickAccount == nil ? "Starting \(game.label) for manual sign-in." : "Starting \(game.label) for automatic sign-in.")
                 switch await GameSession.launch(plan) {
                 case .unavailable, .exited:
                     blocked.insert(game)
@@ -459,15 +433,21 @@ final class LauncherModel: ObservableObject {
                 case .running(let session):
                     sessions[id] = session
                     running.insert(id)
-                    report("\(game.label) opened. Use Reveal password if needed.")
+                    if quickAccount != nil && !session.canAttributeLogin {
+                        quickAccount = nil
+                        report("Cannot isolate one \(game.game) client. Sign in manually.", .warning)
+                    }
+                    if quickAccount == nil { report("\(game.label) opened. Sign in manually.") }
                     // A shared log can only be attributed during this serialized launch.
                     if !sessions.values.contains(where: { $0 !== session && $0.plan.game == game }) {
                         var checked = false
+                        var outdated = false
                         for _ in 0..<20 {
                             if session.terminated { break }
                             if let mismatch = await session.needsUpdate() {
                                 checked = true
                                 if mismatch {
+                                    outdated = true
                                     blocked.insert(game)
                                     report("\(game.label) requires an update. Closing the new client.", .warning)
                                     if await session.close() {
@@ -481,14 +461,71 @@ final class LauncherModel: ObservableObject {
                             }
                             try? await Task.sleep(for: .milliseconds(500))
                         }
-                        if !checked && !session.terminated {
+                        if outdated { quickAccount = nil }
+                        // Quick sign-in repeats the version check after loading.
+                        if !checked && !session.terminated && quickAccount == nil {
                             report("\(game.label) did not report a server version. If prompted to update, use its official launcher.", .warning)
                         }
                     }
                     if sessions[id] != nil { monitor(session, id: id) }
+                    if let account = quickAccount, sessions[id] === session, !session.terminated {
+                        let outcome = await quickSignIn(session, account: account, id: id, saved: saved)
+                        if outcome == .outdated { blocked.insert(game) }
+                    }
                 }
             }
         }
+    }
+
+    private func quickSignIn(_ session: GameSession, account: Account, id: UUID, saved: URL?) async -> GameLogin.Outcome {
+        let game = session.plan.game
+        record(.gameLoginStarted)
+        let result = await GameLogin.fill(session, account: account, store: accountStore,
+            enabled: {
+                self.selected.contains(account.id) && account.permitsAutoLogin
+                    && self.accounts.contains(account) && self.settings.installLocations[game] == saved
+                    && self.sessions[id] === session
+            },
+            report: { self.report($0) })
+        if let refreshed = try? accountStore.load() { accounts = refreshed }
+        switch result {
+        case .accepted:
+            record(.gameLoginAccepted)
+            report("Signed in to \(game.game).")
+        case .outdated:
+            record(.gameLoginOutdated, .warning)
+            report("\(game.game) requires an update. Closing the new client.", .warning)
+            if await session.close() {
+                forget(id)
+                await official(session.plan, reason: "Update required.")
+            } else {
+                report("Close the game manually before updating.", .warning)
+            }
+        case .reservationFailed:
+            report("Could not reserve a single sign-in attempt. Nothing was typed. Sign in manually.", .warning)
+        case .keychain:
+            record(.gameLoginKeychain, .warning)
+            report("Could not prepare the saved credentials. Check Keychain access and the username using Reveal password. Sign in manually.", .warning)
+        case .logUnavailable:
+            record(.gameLoginLogUnavailable, .warning)
+            report("Cannot read the \(game.game) client log. Sign in manually.", .warning)
+        case .unverified:
+            record(.gameLoginUnverified, .warning)
+            report("The \(game.game) window or sign-in helper could not be verified. Nothing was typed. Sign in manually.", .warning)
+        case .stopped:
+            record(.gameLoginStopped, .warning)
+            report("The \(game.game) login screen was not found, or more than one game window was open. Nothing was typed. Sign in manually.", .warning)
+        case .refused:
+            record(.gameLoginRefused, .warning)
+            report("Login refused. Automatic sign-in is paused for this account. Check the password, then save it again with Edit to retry.", .warning)
+        case .unknown:
+            record(.gameLoginUnconfirmed, .warning)
+            report("The sign-in result was not confirmed. Automatic sign-in is paused for this account. Finish in the game window, then save the password again with Edit to retry.", .warning)
+        case .manual:
+            record(.gameLoginManual, .warning)
+            report("Automatic sign-in is unavailable. Sign in manually.", .warning)
+        }
+        return result
     }
 
     private func official(_ plan: GameLaunch, reason: String) async {

@@ -316,6 +316,17 @@ struct LauncherWindow: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             rule
+            if !model.accounts.isEmpty {
+                Text(model.hasLoginHelper
+                     ? "Launch submits saved passwords. Automatic sign-in can flag or lock an account. For manual sign-in, open Settings."
+                     : "This build opens games for manual sign-in only.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(LauncherColor.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+            }
             HStack(spacing: 8) {
                 MainCheckbox(
                     title: "Select all",
@@ -346,7 +357,7 @@ struct LauncherWindow: View {
 
     private var launchTitle: String {
         if model.isLaunching { return "Launching…" }
-        return model.launchQueue.count > 1 ? "Launch \(model.launchQueue.count)" : "Launch"
+        return model.hasLoginHelper ? "Launch & Sign In" : "Launch"
     }
 
     private var emptyAccounts: some View {
@@ -398,8 +409,8 @@ struct LauncherWindow: View {
                 badge(account.game.region)
                 if model.isRunning(account.id) {
                     badge("Running")
-                } else if account.autoLoginRefused && model.settings.autoLoginEnabled {
-                    badge("Manual sign-in").help("Automatic sign-in stopped after an unconfirmed or refused attempt.")
+                } else if account.autoLoginRefused {
+                    badge("Manual sign-in").help("Automatic sign-in stopped after an unconfirmed or refused attempt. Save the password again with Edit to retry.")
                 }
                 if let status, status != .available {
                     badge(status == .missing ? "Password missing" : "Password unavailable")

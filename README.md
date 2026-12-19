@@ -4,7 +4,9 @@ A fast launcher for **Wizard101** and **Pirate101**, made by the Deathly Wizards
 
 **[Download DeathlyLauncher](https://github.com/YurrAWizaard/DeathlyLauncher/releases/latest/download/DeathlyLauncher-Setup.exe)** · [All versions](https://github.com/YurrAWizaard/DeathlyLauncher/releases) · [Join our Discord](https://discord.gg/deathlywizards)
 
-Windows 10 or 11. No administrator rights needed.
+**[Mac preview downloads](https://github.com/YurrAWizaard/DeathlyLauncher/releases)** · [Mac installation and manual updates](macos/PREVIEW.md). The Mac preview is ad hoc signed and has no launcher auto-updates.
+
+The instructions below cover Windows 10 or 11. No administrator rights needed.
 
 ## Install
 

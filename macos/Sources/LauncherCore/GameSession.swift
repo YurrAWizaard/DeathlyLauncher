@@ -151,12 +151,27 @@ public final class GameSession {
             marker.owns(current.pid)
     }
     public var terminated: Bool { application.isTerminated }
+    /// One cooperative request to bring the verified client forward, as a
+    /// freshly started game is on Windows. Never forced or repeated.
+    public func activate() {
+        guard verified else { return }
+        if NSApp.isActive, #available(macOS 14, *) { NSApp.yieldActivation(to: application) }
+        _ = application.activate(options: [])
+    }
+    /// The login screen is shown once the client's own patch check finishes.
+    public func loginScreenReady() async -> Bool {
+        guard verified, soleClient else { return false }
+        let ready = await Task.detached { [revision] in revision.loginReady() }.value
+        return ready && verified && soleClient
+    }
     public func needsUpdate() async -> Bool? {
         // Other clients may be updating the same log, including ones started elsewhere.
         guard verified, soleClient else { return nil }
         let result = await Task.detached { [revision] in revision.needsUpdate() }.value
         return verified && soleClient ? result : nil
     }
+
+    public var canAttributeLogin: Bool { !terminated && verified && soleClient }
 
     private var soleClient: Bool {
         !NSWorkspace.shared.runningApplications.contains {
