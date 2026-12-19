@@ -91,7 +91,7 @@ Usernames are readable in local metadata. [AccountStore](Sources/LauncherCore/Ac
 4. The helper rechecks the target while entering credentials. [WizardLoginReply](Sources/LauncherCore/WizardLoginReply.swift) interprets complete new lines in the game’s log family. Multiple responding streams or lost file identity prevent confirmation.
 5. Acceptance or an outdated client allows clearance of the matching reservation. Refusal, crash or unknown outcome keeps the hold. Saving a password again in Edit clears it and changes the credential revision to invalidate earlier attempts.
 
-**Validation gap.** Synthetic testing exercises both profiles. Successful submission and server responses with real accounts remain unverified. See [QA](QA.md).
+The maintainer confirmed automatic and manual sign-in on both games in build 15. See [QA](QA.md).
 
 ## Independent services and updates
 

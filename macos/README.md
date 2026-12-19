@@ -6,7 +6,7 @@ See the [macOS design document](DESIGN.md) for the architecture, launch sequence
 
 ## Launching games
 
-This development build supports the tested US standalone Wizard101 and Pirate101 wrappers. Install each official app separately and complete its initial setup first. Apple silicon requires Rosetta for the tested Intel Wine runtimes. See [the verified layouts](RESEARCH.md). EU and Steam launch remain unavailable.
+DeathlyLauncher supports the tested US standalone Wizard101 and Pirate101 wrappers. Install each official app separately and complete its initial setup first. Apple silicon requires Rosetta for the tested Intel Wine runtimes. See [the verified layouts](RESEARCH.md). EU and Steam launch remain unavailable.
 
 In Settings, choose the detected application or browse to the installed bundle and save. **Open for manual sign-in** starts a game without using a saved account.
 
@@ -14,23 +14,19 @@ In Settings, choose the detected application or browse to the installed bundle a
 
 Select saved accounts in the order you want to play, then click **Launch & Sign In**. The launcher opens each game directly and attempts to submit its saved credentials once. This is the default even if the old Wizard101 toggle was off. Nothing launches on startup. Leave the login fields untouched until Activity reports the outcome.
 
-**Automatic sign-in can flag or lock a game account.** A refused or unconfirmed attempt pauses that account across restarts. Check the credentials before saving the password again with Edit to resume. Another open client of the same game can prevent reliable window or log identification. Sign in manually in that case. End-to-end sign-in with real accounts still needs verification. See [QA](QA.md).
+**Automatic sign-in can flag or lock a game account.** A refused or unconfirmed attempt pauses that account across restarts. Check the credentials before saving the password again with Edit to resume. Another open client of the same game can prevent reliable window or log identification. Sign in manually in that case. The maintainer tested automatic and manual login on both games. See [QA](QA.md).
 
 Activity reports startup, unexpected exits and version checks. A confirmed revision mismatch closes only the newly verified game and opens the official updater. If no revision appears and the game requests an update, close it and open the official app yourself. DeathlyLauncher never patches game files. Close game and Close games apply only to sessions verified during this run. If a client cannot be identified safely, close it yourself and restart DeathlyLauncher before retrying.
 
-## GitHub preview distribution
+## Install and update
 
-See [preview installation and manual updates](PREVIEW.md). The ad hoc preview requires no paid Apple membership. The Mac launcher skips update checks and installation. It includes no Sparkle public key or feed URL.
+[Download DeathlyLauncher for macOS v1.0.1](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg) · [Installation and security guidance](INSTALL.md)
 
-To publish from a reviewed commit, push a new tag named `macos-preview-N`, replacing N with the next positive build number. The [workflow](../.github/workflows/macos.yml) tests the tagged sources, builds a universal DMG, verifies that updates are disabled and publishes the DMG and SHA-256 checksum as a GitHub prerelease. Normal branch pushes and pull requests only test the build. Keep the Windows stable release marked latest.
+The Mac app is ad hoc signed without Apple notarization. Update manually by replacing the app in Applications. To check the download, save the DMG and `SHA256SUMS.txt` from the same release in a folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Stop if the check fails.
 
-## Future installation after a signed release
+## Publish to the existing GitHub release
 
-1. Open `DeathlyLauncher-macOS.dmg` from the project's GitHub release and drag the app to Applications. If Applications requires administrator access, copy the app to your own `~/Applications` directory in Finder.
-2. Open DeathlyLauncher from the copied location. In Settings, select the installed official Wizard101 or Pirate101 app.
-3. Add your accounts and use **Launch & Sign In**, or choose **Open for manual sign-in** in Settings. The launcher can keep account metadata locally and store passwords in the macOS Data Protection Keychain. Re-enter passwords for any accounts previously saved on Windows.
-
-Keep Gatekeeper and System Integrity Protection enabled. Use a signed and notarized release for installation. See the [compatibility notes](RESEARCH.md) and [platform parity matrix](PARITY.md) for supported paths and current limitations.
+After reviewing the Mac code, tag its commit with `macos-vX.Y.Z-N`, where N is an increasing Mac build number. For example, `macos-v1.0.1-16` targets the published Windows release `V1.0.1`. The [workflow](../.github/workflows/macos.yml) runs tests, builds the universal DMG, verifies the version and disabled update settings, and adds the Mac DMG, checksum and installation notes to that release. It preserves the Windows tag and installer. Branch pushes and pull requests only test the build.
 
 ## Build and test locally
 

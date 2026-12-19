@@ -54,4 +54,4 @@ For two accounts of the same game, serialization alone cannot identify which run
 3. Extend the C fixture and Swift log tests for both profiles. Exercise wrong owners, duplicate windows, focus changes, slow loading, rotated logs, stale success lines, refusal, timeout and update precedence. Assert zero submissions before readiness and at most one per attempt.
 4. Test the packaged app with authorized accounts on each supported wrapper, then in mixed queues. Verify the correct account enters each game, manual launch sends nothing, and no secrets appear in diagnostics. Record results in QA.md. Update README, DESIGN and PARITY after validation.
 
-**Release criterion.** Both games must complete a verified sign-in from the default button in a packaged build. Current evidence leaves Pirate101 login behavior and the revised Wizard101 timing unconfirmed. Fixture results alone cannot establish either live outcome.
+**Release criterion.** Both games must complete a verified sign-in from the default button in a packaged build. The maintainer confirmed automatic and manual sign-in for both games on build 15.

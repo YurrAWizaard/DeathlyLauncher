@@ -2,9 +2,9 @@
 
 A fast launcher for **Wizard101** and **Pirate101**, made by the Deathly Wizards guild. It skips the official launcher's file scan, signs your accounts in for you, and opens several game windows at once, each where you want it.
 
-**[Download DeathlyLauncher](https://github.com/YurrAWizaard/DeathlyLauncher/releases/latest/download/DeathlyLauncher-Setup.exe)** · [All versions](https://github.com/YurrAWizaard/DeathlyLauncher/releases) · [Join our Discord](https://discord.gg/deathlywizards)
+**[Download for Windows](https://github.com/YurrAWizaard/DeathlyLauncher/releases/latest/download/DeathlyLauncher-Setup.exe)** · [All versions](https://github.com/YurrAWizaard/DeathlyLauncher/releases) · [Join our Discord](https://discord.gg/deathlywizards)
 
-**[Mac preview downloads](https://github.com/YurrAWizaard/DeathlyLauncher/releases)** · [Mac installation and manual updates](macos/PREVIEW.md). The Mac preview is ad hoc signed and has no launcher auto-updates.
+**[Download for macOS](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg)** · [Mac installation and manual updates](macos/INSTALL.md)
 
 The instructions below cover Windows 10 or 11. No administrator rights needed.
 
