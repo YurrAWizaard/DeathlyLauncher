@@ -1,0 +1,157 @@
+name: macOS launcher tests
+on:
+  push:
+    branches: [macos-launcher]
+    tags: ['macos-v*']
+    paths: ['macos/**', '.github/workflows/macos.yml']
+  pull_request:
+    branches: [main]
+    paths: ['macos/**', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash -n macos/diagnose.sh
+      - run: python3 macos/Tests/test_diagnostic.py -v
+      - name: Build SwiftUI and run the Swift suite
+        id: swift
+        shell: bash
+        run: |
+          swift test --package-path macos 2>&1 | tee "$RUNNER_TEMP/swift.log"
+          swift build --package-path macos --product DeathlyLauncher 2>&1 | tee -a "$RUNNER_TEMP/swift.log"
+          echo "DEBUG_BIN=$(swift build --package-path macos --show-bin-path)" >> "$GITHUB_ENV"
+      - name: Report Swift errors
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/swift.log"; then
+            grep -E 'error:|failed \(' "$RUNNER_TEMP/swift.log" | head -25 | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+          fi
+      - name: Install Zig 0.13.0
+        shell: bash
+        run: |
+          curl -fsSL https://ziglang.org/download/0.13.0/zig-macos-x86_64-0.13.0.tar.xz -o "$RUNNER_TEMP/zig.tar.xz"
+          echo "8b06ed1091b2269b700b3b07f8e3be3b833000841bae5aa6a09b1a8b4773effd  $RUNNER_TEMP/zig.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          echo "DEATHLY_ZIG=$RUNNER_TEMP/zig-macos-x86_64-0.13.0/zig" >> "$GITHUB_ENV"
+      - name: Compile shared quick sign-in fixture
+        shell: bash
+        run: |
+          "$DEATHLY_ZIG" cc -target x86_64-windows-gnu -Os -Wall -Wextra -Werror macos/Tests/WizardLoginFixture.c -luser32 -o "$RUNNER_TEMP/WizardLoginFixture.exe"
+      - name: Build and verify universal app and disk image
+        shell: bash
+        run: |
+          version=0.0.0
+          build=1
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^macos-v([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)$ ]]
+            version="${BASH_REMATCH[1]}"
+            build="${BASH_REMATCH[2]}"
+          fi
+          ./macos/build-app.sh local "$version" "$build" 2>&1 | tee "$RUNNER_TEMP/package.log"
+          echo "MAC_VERSION=$version" >> "$GITHUB_ENV"
+          echo "MAC_BUILD=$build" >> "$GITHUB_ENV"
+      - name: Report packaging errors
+        if: failure()
+        run: |
+          if test -f "$RUNNER_TEMP/package.log"; then
+            tail -25 "$RUNNER_TEMP/package.log" | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+          fi
+      - name: Exercise debug screens with isolated fixtures
+        if: always() && steps.swift.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          mkdir -p macos/dist/screenshots
+          "$DEBUG_BIN/DeathlyLauncher" --capture-screenshots "$PWD/macos/dist/screenshots"
+          test "$(find macos/dist/screenshots -type f -name '*.png' -size +0 | wc -l)" -eq 16
+      - name: Report screenshot progress on failure
+        if: failure() && steps.swift.outcome == 'success'
+        run: |
+          echo "::notice::Captured $(find macos/dist/screenshots -name '*.png' | wc -l) fixture screens."
+
+      - name: Check Mac version and update settings and prepare manual download
+        if: startsWith(github.ref, 'refs/tags/macos-v')
+        shell: bash
+        run: |
+          cd "macos/dist/local-v$MAC_VERSION-$MAC_BUILD"
+          info=DeathlyLauncher.app/Contents/Info.plist
+          test "$(plutil -extract CFBundleShortVersionString raw -o - "$info")" = "$MAC_VERSION"
+          test "$(plutil -extract CFBundleVersion raw -o - "$info")" = "$MAC_BUILD"
+          test -s DeathlyLauncher.app/Contents/Resources/WizardLogin.exe
+          for key in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate; do
+            test "$(plutil -extract "$key" raw -o - "$info")" = false
+          done
+          for key in SUPublicEDKey SUFeedURL; do
+            if plutil -extract "$key" raw -o - "$info" >/dev/null 2>&1; then
+              echo "::error::Unexpected updater configuration $key"
+              exit 1
+            fi
+          done
+          mkdir "$RUNNER_TEMP/download"
+          cp DeathlyLauncher-macOS.dmg "$RUNNER_TEMP/download/"
+          cp "$GITHUB_WORKSPACE/macos/INSTALL.md" "$RUNNER_TEMP/download/"
+          cd "$RUNNER_TEMP/download"
+          shasum -a 256 DeathlyLauncher-macOS.dmg > SHA256SUMS.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: startsWith(github.ref, 'refs/tags/macos-v')
+        with:
+          name: mac-download
+          path: ${{ runner.temp }}/download/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-mac:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/macos-v')
+    needs: core
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: mac-download
+      - name: Add manual Mac download to the matching Windows release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          version="${GITHUB_REF_NAME#macos-v}"
+          tag="V${version%-*}"
+          api="repos/$GITHUB_REPOSITORY/releases"
+          gh api "$api/tags/$tag" > release.json
+          jq -e --arg tag "$tag" '
+            .tag_name == $tag and .draft == false and .prerelease == false and
+            any(.assets[]; .name == "DeathlyLauncher-Setup.exe" and .state == "uploaded")
+          ' release.json
+          id=$(jq -r .id release.json)
+          for file in DeathlyLauncher-macOS.dmg SHA256SUMS.txt; do
+            if ! jq -e --arg name "$file" 'any(.assets[]; .name == $name)' release.json >/dev/null; then
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+            digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+            gh api "$api/$id" | jq -e --arg name "$file" --arg hash "$digest" \
+              'any(.assets[]; .name == $name and .digest == $hash)'
+          done
+          gh api "$api/$id" --jq '.body' > current.md
+          if ! grep -qx '## macOS' current.md; then
+            {
+              printf '## Windows\n\n'
+              cat current.md
+              printf '\n'
+              cat INSTALL.md
+              printf '\n[Mac source for this build](https://github.com/%s/tree/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+            } > notes.md
+            gh api --method PATCH "$api/$id" -F body=@notes.md --silent
+          fi
