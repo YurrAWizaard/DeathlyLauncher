@@ -33,7 +33,7 @@ $DiscordInviteUrl = 'https://discord.gg/deathlywizards'
 
 # This build's version. Build-Setup.ps1 -Version writes this line, and the
 # number is the GitHub release tag without its "v" (see "Launcher updates").
-$LauncherVersion = '1.0.1'
+$LauncherVersion = '1.0.2'
 
 # This week's and next week's raids and gold keys, for the Events panel. The
 # Deathly bot's staff dashboard serves this one route without a password -
@@ -1145,6 +1145,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 public static class WizWindowHelper {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+    public static extern void SetCurrentProcessExplicitAppUserModelID(string appId);
+
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -1683,6 +1686,14 @@ try {
     Write-LogEvent -Level DEBUG -Source 'Startup' -Message "Could not stop games inheriting this launcher's error output." -ErrorRecord $_
 }
 
+# Give the GUI its own taskbar group before WPF creates any windows. Otherwise
+# Windows can show the PowerShell host's icon instead of the launcher's logo.
+try {
+    [WizWindowHelper]::SetCurrentProcessExplicitAppUserModelID('Deathly.DeathlyLauncher')
+} catch {
+    Write-LogEvent -Level WARN -Source 'Startup' -Message 'Could not set the launcher taskbar identity.' -ErrorRecord $_
+}
+
 # ---------- Theme ----------
 # "Deathly gold": the colours and control styles shared by the main window and
 # every dialog. A XAML document gets them wherever it says __THEME__. Icons are
@@ -1696,6 +1707,7 @@ $ThemeResources = @'
         <SolidColorBrush x:Key="ControlHoverBrush" Color="#2C302A"/>
         <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#2C302A"/>
         <SolidColorBrush x:Key="LineBrush" Color="#353A33"/>
+        <SolidColorBrush x:Key="InputBorderBrush" Color="#747C6C"/>
         <SolidColorBrush x:Key="LineStrongBrush" Color="#4A5046"/>
         <SolidColorBrush x:Key="TextBrush" Color="#ECEBDF"/>
         <SolidColorBrush x:Key="MutedBrush" Color="#9A9C8E"/>
@@ -1813,10 +1825,21 @@ $ThemeResources = @'
             </Style.Triggers>
         </Style>
 
+        <!-- Draw outside the selection fill so checked and mixed choices keep their focus cue. -->
+        <Style x:Key="ChoiceFocus" TargetType="Control">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Control">
+                        <Border Margin="-2" BorderThickness="2" CornerRadius="7" BorderBrush="{StaticResource TextBrush}"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style x:Key="ThemedTextBox" TargetType="TextBox">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
             <Setter Property="Background" Value="{StaticResource WindowBgBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource LineStrongBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Margin" Value="0,0,0,12"/>
@@ -1844,7 +1867,7 @@ $ThemeResources = @'
         <Style x:Key="ThemedPasswordBox" TargetType="PasswordBox">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
             <Setter Property="Background" Value="{StaticResource WindowBgBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource LineStrongBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource InputBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Padding" Value="10,8"/>
             <Setter Property="Margin" Value="0,0,0,12"/>
@@ -1888,12 +1911,12 @@ $ThemeResources = @'
         <Style x:Key="ThemedCheckBox" TargetType="CheckBox">
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChoiceFocus}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
                         <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Border x:Name="Box" Width="20" Height="20" CornerRadius="5" BorderThickness="1.5" BorderBrush="{StaticResource LineStrongBrush}" Background="{StaticResource WindowBgBrush}" VerticalAlignment="Center">
+                            <Border x:Name="Box" Width="20" Height="20" CornerRadius="5" BorderThickness="1.5" BorderBrush="{StaticResource InputBorderBrush}" Background="{StaticResource WindowBgBrush}" VerticalAlignment="Center">
                                 <TextBlock x:Name="Mark" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="12" Foreground="{DynamicResource OnAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
                             </Border>
                             <ContentPresenter x:Name="ContentHost" Margin="10,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="False"/>
@@ -1904,9 +1927,6 @@ $ThemeResources = @'
                             </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource TextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentBrush}"/>
@@ -1937,7 +1957,7 @@ $ThemeResources = @'
             <Setter Property="Margin" Value="0,0,2,0"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource ChoiceFocus}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
@@ -2919,9 +2939,9 @@ __THEME__
                             <TextBlock Text="Join our Discord" Margin="8,0,0,0" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button Name="SetupButton" Content="&#xE713;" Style="{StaticResource IconButton}" ToolTip="Configure client paths"/>
-                    <Button Name="MinimizeButton" Content="&#xE921;" Style="{StaticResource IconButton}" FontSize="10" ToolTip="Minimize"/>
-                    <Button Name="CloseButton" Content="&#xE8BB;" Style="{StaticResource CloseButton}" FontSize="10" ToolTip="Close"/>
+                    <Button Name="SetupButton" AutomationProperties.Name="Configure client paths" Content="&#xE713;" Style="{StaticResource IconButton}" ToolTip="Configure client paths"/>
+                    <Button Name="MinimizeButton" AutomationProperties.Name="Minimize" Content="&#xE921;" Style="{StaticResource IconButton}" FontSize="10" ToolTip="Minimize"/>
+                    <Button Name="CloseButton" AutomationProperties.Name="Close" Content="&#xE8BB;" Style="{StaticResource CloseButton}" FontSize="10" ToolTip="Close"/>
                 </StackPanel>
             </Grid>
 
@@ -3032,7 +3052,7 @@ __THEME__
                         </ScrollViewer>
                     </Border>
                     <Border Name="ActivityPanel" BorderBrush="{StaticResource LineBrush}" BorderThickness="0,1,0,0" Visibility="Collapsed">
-                        <TextBox Name="LogBox" Style="{StaticResource LogTextBox}" Height="140"/>
+                        <TextBox Name="LogBox" AutomationProperties.Name="Activity" Style="{StaticResource LogTextBox}" Height="140"/>
                     </Border>
                 </DockPanel>
             </Border>
@@ -3541,7 +3561,7 @@ function New-AccountRow($account, [bool]$isChecked) {
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,0,0">
-            <CheckBox Name="RowCheck" Style="{DynamicResource ThemedCheckBox}" VerticalAlignment="Center"/>
+            <CheckBox Name="RowCheck" AutomationProperties.Name="Select $name" Style="{DynamicResource ThemedCheckBox}" VerticalAlignment="Center"/>
             <Border Name="OrderBadge" Style="{DynamicResource OrderBadge}" Visibility="Collapsed" ToolTip="Position in the launch order">
                 <TextBlock Name="OrderText" Text="" Style="{DynamicResource OrderBadgeText}"/>
             </Border>
@@ -3557,7 +3577,7 @@ function New-AccountRow($account, [bool]$isChecked) {
             $unreadableBadge
         </StackPanel>
         <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-            <Button Name="MoreBtn" Content="&#xE712;" Style="{DynamicResource IconButton}" ToolTip="Edit, reveal password, close its game or remove">
+            <Button Name="MoreBtn" AutomationProperties.Name="Actions for $name" Content="&#xE712;" Style="{DynamicResource IconButton}" ToolTip="Edit, reveal password, close its game or remove">
                 <Button.ContextMenu>
                     <ContextMenu>
                         <MenuItem Header="Edit account"/>
@@ -3692,7 +3712,10 @@ function Confirm-RemoveAccount([string]$name) {
 
 # A borderless dialog in the shared theme: logo badge, title and close button
 # on top, $bodyXaml below. Its height follows its content; Esc closes it.
-function New-ThemedDialogWindow([string]$title, [string]$bodyXaml, [int]$width = 420) {
+function New-ThemedDialogWindow([string]$title, [string]$bodyXaml, [int]$width = 420, [switch]$hasOwnScroll) {
+    if (-not $hasOwnScroll) {
+        $bodyXaml = '<ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">' + $bodyXaml + '</ScrollViewer>'
+    }
     $safeTitle = Escape-Xml $title
     $dialogXaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -3715,7 +3738,7 @@ __THEME__
                     <Ellipse Name="DialogLogo" Width="22" Height="22" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1"/>
                     <TextBlock Text="$safeTitle" FontSize="14" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 </StackPanel>
-                <Button Name="DialogCloseBtn" Content="&#xE8BB;" Style="{StaticResource CloseButton}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Close"/>
+                <Button Name="DialogCloseBtn" AutomationProperties.Name="Close" Content="&#xE8BB;" Style="{StaticResource CloseButton}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Close"/>
             </Grid>
             <Grid Margin="20,4,20,20">
 $bodyXaml
@@ -3727,6 +3750,7 @@ $bodyXaml
     [xml]$xaml = $dialogXaml.Replace('__THEME__', $ThemeResources)
     $reader = New-Object System.Xml.XmlNodeReader $xaml
     $dlg = [Windows.Markup.XamlReader]::Load($reader)
+    $dlg.Icon = $window.Icon
 
     # WPF only accepts an owner that is already on screen (the first-run setup
     # dialog opens before the main window).
@@ -3742,7 +3766,13 @@ $bodyXaml
     $closeBtn.Add_Click({ $this.Tag.Close() })
     $dlg.Add_KeyDown({ if ($_.Key -eq [System.Windows.Input.Key]::Escape) { $this.Close() } })
     $dlg.Add_SourceInitialized({
-        [WizWindowHelper]::SetRoundedCorners((New-Object System.Windows.Interop.WindowInteropHelper($this)).Handle)
+        $handle = (New-Object System.Windows.Interop.WindowInteropHelper($this)).Handle
+        [WizWindowHelper]::SetRoundedCorners($handle)
+        # Use the owner's monitor and convert its working area to WPF units.
+        $monitorHandle = if ($this.Owner) { (New-Object System.Windows.Interop.WindowInteropHelper($this.Owner)).Handle } else { $handle }
+        $area = [System.Windows.Forms.Screen]::FromHandle($monitorHandle).WorkingArea
+        $scale = [System.Windows.Interop.HwndSource]::FromHwnd($handle).CompositionTarget.TransformFromDevice
+        $this.MaxHeight = $area.Height * $scale.M22 - 24
     })
     return $dlg
 }
@@ -3772,44 +3802,54 @@ function Show-ConfirmDialog([string]$title, [string]$message, [string]$confirmTe
 # the fields start filled in and an empty password keeps the saved one.
 function Show-AccountDialog([string]$title, $account) {
     $body = @'
-    <StackPanel>
-        <Label Content="Display name"/>
-        <TextBox Name="NicknameBox" Style="{StaticResource ThemedTextBox}"/>
-        <Label Content="Username"/>
-        <TextBox Name="UsernameBox" Style="{StaticResource ThemedTextBox}"/>
-        <Label Content="Password"/>
-        <PasswordBox Name="PasswordBox" Style="{StaticResource ThemedPasswordBox}"/>
-        <TextBlock Name="PasswordHint" Text="Leave empty to keep the saved password." Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,-6,0,12" Visibility="Collapsed"/>
-        <Label Content="Game"/>
-        <Border Style="{StaticResource SegmentGroup}">
-            <StackPanel Orientation="Horizontal">
-                <RadioButton Name="WizardRadio" Content="Wizard101" IsChecked="True" GroupName="Game"/>
-                <RadioButton Name="PirateRadio" Content="Pirate101" GroupName="Game"/>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+            <StackPanel>
+                <Label Content="Display name"/>
+                <TextBox Name="NicknameBox" AutomationProperties.Name="Display name" Style="{StaticResource ThemedTextBox}"/>
+                <Label Content="Username"/>
+                <TextBox Name="UsernameBox" AutomationProperties.Name="Username" Style="{StaticResource ThemedTextBox}"/>
+                <Label Content="Password"/>
+                <PasswordBox Name="PasswordBox" AutomationProperties.Name="Password" Style="{StaticResource ThemedPasswordBox}"/>
+                <TextBlock Name="PasswordHint" Text="Leave empty to keep the saved password." Foreground="{StaticResource MutedBrush}" FontSize="12" Margin="0,-6,0,12" Visibility="Collapsed"/>
+                <Label Content="Game"/>
+                <Border Style="{StaticResource SegmentGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Name="WizardRadio" Content="Wizard101" IsChecked="True" GroupName="Game"/>
+                        <RadioButton Name="PirateRadio" Content="Pirate101" GroupName="Game"/>
+                    </StackPanel>
+                </Border>
+                <Label Content="Server"/>
+                <Border Style="{StaticResource SegmentGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Name="UsRadio" Content="US" IsChecked="True" GroupName="Region"/>
+                        <RadioButton Name="EuRadio" Content="EU" GroupName="Region"/>
+                    </StackPanel>
+                </Border>
+                <Label Content="Client"/>
+                <Border Style="{StaticResource SegmentGroup}">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Name="RegularRadio" Content="Regular" IsChecked="True" GroupName="ClientType"/>
+                        <RadioButton Name="SteamRadio" Content="Steam" GroupName="ClientType"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Pirate101 has US servers only. Steam is Wizard101 US only." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap"/>
             </StackPanel>
-        </Border>
-        <Label Content="Server"/>
-        <Border Style="{StaticResource SegmentGroup}">
-            <StackPanel Orientation="Horizontal">
-                <RadioButton Name="UsRadio" Content="US" IsChecked="True" GroupName="Region"/>
-                <RadioButton Name="EuRadio" Content="EU" GroupName="Region"/>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1">
+            <TextBlock Name="ErrorText" Text="Fill in the display name, username and password." Foreground="{StaticResource DangerBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button Name="CancelBtn" Content="Cancel" Style="{StaticResource SecondaryButton}"/>
+                <Button Name="SaveBtn" Content="Save account" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
             </StackPanel>
-        </Border>
-        <Label Content="Client"/>
-        <Border Style="{StaticResource SegmentGroup}">
-            <StackPanel Orientation="Horizontal">
-                <RadioButton Name="RegularRadio" Content="Regular" IsChecked="True" GroupName="ClientType"/>
-                <RadioButton Name="SteamRadio" Content="Steam" GroupName="ClientType"/>
-            </StackPanel>
-        </Border>
-        <TextBlock Text="Pirate101 has US servers only. Steam is Wizard101 US only." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap"/>
-        <TextBlock Name="ErrorText" Text="Fill in the display name, username and password." Foreground="{StaticResource DangerBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button Name="CancelBtn" Content="Cancel" Style="{StaticResource SecondaryButton}"/>
-            <Button Name="SaveBtn" Content="Save account" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
         </StackPanel>
-    </StackPanel>
+    </Grid>
 '@
-    $dlg = New-ThemedDialogWindow -title $title -bodyXaml $body -width 420
+    $dlg = New-ThemedDialogWindow -title $title -bodyXaml $body -width 420 -hasOwnScroll
 
     $nickname  = $dlg.FindName('NicknameBox')
     $username  = $dlg.FindName('UsernameBox')
@@ -3857,6 +3897,9 @@ function Show-AccountDialog([string]$title, $account) {
         # When editing, an empty password box means "keep the saved password".
         if (-not $nickname.Text -or -not $username.Text -or (-not $password.Password -and -not $account)) {
             $errorText.Visibility = [System.Windows.Visibility]::Visible
+            $missing = if (-not $nickname.Text) { $nickname } elseif (-not $username.Text) { $username } else { $password }
+            $missing.Focus() | Out-Null
+            $missing.BringIntoView()
             return
         }
         $script:result = [pscustomobject]@{
@@ -3902,9 +3945,9 @@ function Show-RevealPasswordDialog($account) {
     $body = @"
     <StackPanel>
         <Label Content="Account"/>
-        <TextBox Text="$(Escape-Xml "$($account.Name) ($($account.Username))")" Style="{StaticResource ThemedTextBox}" IsReadOnly="True"/>
+        <TextBox AutomationProperties.Name="Account" Text="$(Escape-Xml "$($account.Name) ($($account.Username))")" Style="{StaticResource ThemedTextBox}" IsReadOnly="True"/>
         <Label Content="Password"/>
-        <TextBox Name="PasswordDisplay" Text="&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;" Style="{StaticResource ThemedTextBox}" FontFamily="{StaticResource MonoFont}" IsReadOnly="True"/>
+        <TextBox Name="PasswordDisplay" AutomationProperties.Name="Password" Text="&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;&#x2022;" Style="{StaticResource ThemedTextBox}" FontFamily="{StaticResource MonoFont}" IsReadOnly="True"/>
         <TextBlock Name="RevealHint" Text="Hidden. Press Show to read it, or Copy to paste it into the game." Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button Name="ShowBtn" Content="Show" Style="{StaticResource SecondaryButton}"/>
@@ -4039,7 +4082,7 @@ function Show-DeathlyGoldDialog {
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="AccentBox" Style="{StaticResource ThemedTextBox}" FontFamily="{StaticResource MonoFont}" Margin="0,0,8,0" ToolTip="A hex colour such as #C9A04F"/>
+            <TextBox Name="AccentBox" AutomationProperties.Name="Accent colour" Style="{StaticResource ThemedTextBox}" FontFamily="{StaticResource MonoFont}" Margin="0,0,8,0" ToolTip="A hex colour such as #C9A04F"/>
             <Border Name="AccentPreview" Grid.Column="1" Width="46" CornerRadius="8" BorderBrush="{StaticResource LineStrongBrush}" BorderThickness="1" Margin="0,0,8,0"/>
             <Button Name="AccentResetBtn" Grid.Column="2" Content="Reset" Style="{StaticResource SecondaryButton}" Padding="14,0"/>
         </Grid>
@@ -4050,8 +4093,8 @@ function Show-DeathlyGoldDialog {
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="BackgroundBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowseBackgroundBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" Margin="0,0,8,0" ToolTip="Choose a picture"/>
+            <TextBox Name="BackgroundBox" AutomationProperties.Name="Background picture" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowseBackgroundBtn" AutomationProperties.Name="Choose a background picture" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" Margin="0,0,8,0" ToolTip="Choose a picture"/>
             <Button Name="ClearBackgroundBtn" Grid.Column="2" Content="Clear" Style="{StaticResource SecondaryButton}" Padding="14,0"/>
         </Grid>
         <Label Content="Logo picture"/>
@@ -4061,8 +4104,8 @@ function Show-DeathlyGoldDialog {
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="LogoBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowseLogoBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" Margin="0,0,8,0" ToolTip="Choose a picture"/>
+            <TextBox Name="LogoBox" AutomationProperties.Name="Logo picture" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowseLogoBtn" AutomationProperties.Name="Choose a logo picture" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" Margin="0,0,8,0" ToolTip="Choose a picture"/>
             <Button Name="ClearLogoBtn" Grid.Column="2" Content="Reset" Style="{StaticResource SecondaryButton}" Padding="14,0"/>
         </Grid>
         <TextBlock Name="GoldHint" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12" TextWrapping="Wrap"/>
@@ -4168,8 +4211,8 @@ function Show-SettingsDialog {
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="RegularPathBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowseRegularBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
+            <TextBox Name="RegularPathBox" AutomationProperties.Name="Wizard101 US client path" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowseRegularBtn" AutomationProperties.Name="Browse for Wizard101 US client" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
         </Grid>
         <Label Content="Wizard101 Steam client"/>
         <Grid Margin="0,0,0,12">
@@ -4177,8 +4220,8 @@ function Show-SettingsDialog {
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="SteamPathBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowseSteamBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
+            <TextBox Name="SteamPathBox" AutomationProperties.Name="Wizard101 Steam client path" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowseSteamBtn" AutomationProperties.Name="Browse for Wizard101 Steam client" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
         </Grid>
         <Label Content="Wizard101 EU client (the Wizard101(EN) install)"/>
         <Grid Margin="0,0,0,12">
@@ -4186,8 +4229,8 @@ function Show-SettingsDialog {
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="EuPathBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowseEuBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
+            <TextBox Name="EuPathBox" AutomationProperties.Name="Wizard101 EU client path" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowseEuBtn" AutomationProperties.Name="Browse for Wizard101 EU client" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
         </Grid>
         <Label Content="Pirate101 client"/>
         <Grid Margin="0,0,0,12">
@@ -4195,8 +4238,8 @@ function Show-SettingsDialog {
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBox Name="PiratePathBox" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
-            <Button Name="BrowsePirateBtn" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
+            <TextBox Name="PiratePathBox" AutomationProperties.Name="Pirate101 client path" Style="{StaticResource ThemedTextBox}" Margin="0,0,8,0"/>
+            <Button Name="BrowsePirateBtn" AutomationProperties.Name="Browse for Pirate101 client" Grid.Column="1" Content="&#xE838;" FontFamily="{StaticResource IconFont}" Style="{StaticResource SecondaryButton}" Padding="12,0" ToolTip="Browse"/>
         </Grid>
         <Grid Margin="0,8,0,0">
             <TextBlock Name="VersionText" Text="" Foreground="{StaticResource MutedBrush}" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Left"/>
@@ -4479,10 +4522,10 @@ function Show-ArrangeExactSize($record) {
                 <RowDefinition/>
                 <RowDefinition/>
             </Grid.RowDefinitions>
-            <StackPanel Grid.Row="0" Grid.Column="0"><Label Content="Width"/><TextBox Name="WidthBox" Style="{StaticResource ThemedTextBox}"/></StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="2"><Label Content="Height"/><TextBox Name="HeightBox" Style="{StaticResource ThemedTextBox}"/></StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0"><Label Content="X"/><TextBox Name="XBox" Style="{StaticResource ThemedTextBox}"/></StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="2"><Label Content="Y"/><TextBox Name="YBox" Style="{StaticResource ThemedTextBox}"/></StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="0"><Label Content="Width"/><TextBox Name="WidthBox" AutomationProperties.Name="Width" Style="{StaticResource ThemedTextBox}"/></StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="2"><Label Content="Height"/><TextBox Name="HeightBox" AutomationProperties.Name="Height" Style="{StaticResource ThemedTextBox}"/></StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="0"><Label Content="X"/><TextBox Name="XBox" AutomationProperties.Name="X" Style="{StaticResource ThemedTextBox}"/></StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="2"><Label Content="Y"/><TextBox Name="YBox" AutomationProperties.Name="Y" Style="{StaticResource ThemedTextBox}"/></StackPanel>
         </Grid>
         <TextBlock Name="ErrorText" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,12"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -4565,6 +4608,7 @@ function New-ArrangeFrame($record) {
     $presets = ($WindowPresets | ForEach-Object { "            <MenuItem Header=`"$($_[0]) × $($_[1])`" Tag=`"size:$($_[0])x$($_[1])`"/>" }) -join "`n"
     [xml]$xaml = $ArrangeFrameXaml.Replace('__THEME__', $ThemeResources).Replace('__PRESETS__', $presets)
     $frame = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    $frame.Icon = $window.Icon
     $frame.Title = "Arrange: $($record.Name)"
     $record.Frame      = $frame
     $record.SizeText   = $frame.FindName('SizeText')

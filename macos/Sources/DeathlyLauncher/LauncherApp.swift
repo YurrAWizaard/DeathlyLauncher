@@ -86,11 +86,11 @@ enum LauncherColor {
     static let surface = Color(launcherHex: "#242723")
     static let hover = Color(launcherHex: "#2C302A")
     static let line = Color(launcherHex: "#353A33")
-    static let strong = Color(launcherHex: "#4A5046")
+    static let strong = Color(launcherHex: "#777F70")
     static let text = Color(launcherHex: "#ECEBDF")
     static let muted = Color(launcherHex: "#9A9C8E")
-    static let danger = Color(launcherHex: "#D9665B")
-    static let dangerHover = Color(launcherHex: "#E27A70")
+    static let danger = Color(launcherHex: "#E77B70")
+    static let dangerHover = Color(launcherHex: "#F59689")
 }
 
 struct LauncherButtonStyle: ButtonStyle {
@@ -107,6 +107,7 @@ struct LauncherButtonStyle: ButtonStyle {
         let kind: Kind
         let theme: GoldTheme
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
         @State private var hovered = false
 
         var body: some View {
@@ -126,7 +127,16 @@ struct LauncherButtonStyle: ButtonStyle {
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(kind == .secondary || kind == .destructive ? LauncherColor.strong : Color.clear)
                 }
-                .opacity(enabled ? 1 : 0.48)
+                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    if enabled && focused {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(LauncherColor.text, lineWidth: 2)
+                            .padding(-3)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.48)
                 .onHover { hovered = $0 }
         }
     }
@@ -194,6 +204,7 @@ struct LauncherWindow: View {
     @ObservedObject var updater: LauncherUpdater
 
     private var accent: Color { Color(launcherHex: model.effectiveTheme.resolvedAccentHex) }
+    private var accentText: Color { Color(launcherHex: model.effectiveTheme.accentTextHex) }
     private var scale: CGFloat { model.settings.scale == .system ? 1 : CGFloat(model.settings.scale.rawValue) / 100 }
 
     var body: some View {
@@ -263,10 +274,14 @@ struct LauncherWindow: View {
             Button { model.open(LauncherModel.invite) } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(accent)
-                    Text("Join our Discord")
+                    ViewThatFits(in: .horizontal) {
+                        Text("Join our Discord").fixedSize()
+                        Text("Discord").fixedSize()
+                    }
                 }
             }
             .buttonStyle(LauncherButtonStyle())
+            .accessibilityLabel("Join our Discord")
             .help("Open the Deathly Wizards Discord invite.")
             Button { model.sheet = .settings } label: { Image(systemName: "gearshape").font(.system(size: 15)) }
                 .accessibilityLabel("Settings")
@@ -281,7 +296,7 @@ struct LauncherWindow: View {
     private var accountsCard: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text("Accounts").font(.system(size: 15, weight: .semibold))
+                Text("Accounts").font(.system(size: 15, weight: .semibold)).accessibilityAddTraits(.isHeader)
                 badge(String(model.accounts.count))
                     .accessibilityLabel("\(model.accounts.count) accounts")
                 Spacer()
@@ -334,6 +349,11 @@ struct LauncherWindow: View {
                     enabled: !model.selectable.isEmpty && model.settingsWritable && !model.isLaunching && !model.isClosing,
                     help: "Select every account with an available password"
                 ) { model.selectAll() }
+                if model.selected.count > 1 {
+                    Text("\(model.selected.count) selected")
+                        .foregroundStyle(LauncherColor.muted)
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button { model.sheet = .closeGames } label: {
                     Label(model.isClosing ? "Closing…" : "Close games", systemImage: "xmark.circle")
@@ -404,6 +424,7 @@ struct LauncherWindow: View {
                     Text(account.username).font(.system(size: 11)).foregroundStyle(LauncherColor.muted)
                 }
                 .lineLimit(1)
+                .help("\(account.displayName)\n\(account.username)")
                 Spacer()
                 badge(account.game.game)
                 badge(account.game.region)
@@ -455,8 +476,10 @@ struct LauncherWindow: View {
 
     private func activityCard(height: CGFloat) -> some View {
         let both = model.showsEvents && model.showsActivity
-        let eventHeight = min(both ? 170 : 220, height * (both ? 0.20 : 0.32))
-        let activityHeight = min(140, height * (both ? 0.18 : 0.30))
+        // Reserve space for the account controls and a full row at larger app scales.
+        let panelBudget = (height - 310) / (both ? 2 : 1)
+        let eventHeight = min(panelBudget, both ? 170 : 220, height * (both ? 0.20 : 0.32))
+        let activityHeight = min(panelBudget, 140, height * (both ? 0.18 : 0.30))
         return VStack(spacing: 0) {
             HStack(spacing: 6) {
                 Circle().fill(accent).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -524,7 +547,7 @@ struct LauncherWindow: View {
     private func eventGroup(_ title: String, kind: String) -> some View {
         let events = model.events.filter { $0.kind == kind }
         if !events.isEmpty {
-            Text(title).fontWeight(.semibold).foregroundStyle(accent)
+            Text(title).fontWeight(.semibold).foregroundStyle(accentText).accessibilityAddTraits(.isHeader)
             ForEach(events.indices, id: \.self) { index in
                 let event = events[index]
                 if let url = event.link {
@@ -561,14 +584,14 @@ struct LauncherWindow: View {
                         HStack(alignment: .firstTextBaseline, spacing: 9) {
                             Text(entry.date, style: .time).foregroundStyle(LauncherColor.muted)
                             Text(entry.level.rawValue)
-                                .foregroundStyle(entry.level == .warning ? accent : entry.level == .error ? LauncherColor.danger : LauncherColor.muted)
+                                .foregroundStyle(entry.level == .warning ? accentText : entry.level == .error ? LauncherColor.danger : LauncherColor.muted)
                             Text(entry.message)
                         }
                     }
                     Color.clear.frame(height: 1).id("activity-end")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(12)
             }

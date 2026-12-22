@@ -1,0 +1,68 @@
+name: Windows launcher release
+on:
+  push:
+    tags: ['V*.*.*']
+  pull_request:
+    branches: [main]
+    paths: ['*.ps1', 'Launcher/**', 'Setup/**', 'Assets/**', 'Tests/**', '.github/workflows/windows-release.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check launcher version and PowerShell syntax
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^V[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid version tag' }
+            $version = $env:GITHUB_REF_NAME.Substring(1)
+            if ((Get-Content DeathlyLauncher.ps1) -cnotcontains "`$LauncherVersion = '$version'") { throw 'Version does not match tag' }
+          }
+          [void][scriptblock]::Create((Get-Content DeathlyLauncher.ps1 -Raw))
+      - name: Test events on Windows PowerShell 5.1
+        shell: powershell
+        run: .\Tests\Test-Events.ps1
+      - name: Build installer
+        shell: powershell
+        run: .\Build-Setup.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-installer
+          path: dist/DeathlyLauncher-Setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: windows-installer
+      - name: Verify the uploaded installer before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          file=DeathlyLauncher-Setup.exe
+          notes=(--generate-notes)
+          if [[ "$tag" == V1.0.2 ]]; then
+            echo "Improved keyboard navigation, dialog accessibility and contrast. The launcher now uses the Death logo in its own Windows taskbar group." > Windows.md
+            notes=(--notes-file Windows.md)
+          fi
+          gh release create "$tag" "$file" --verify-tag --draft --title "DeathlyLauncher $tag" "${notes[@]}"
+          digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          gh api "repos/$GH_REPO/releases" | jq --arg tag "$tag" 'map(select(.tag_name == $tag and .draft)) | first' | jq -e --arg hash "$digest" --arg name "$file" \
+            'any(.assets[]; .name == $name and .state == "uploaded" and .digest == $hash)'
+          gh release edit "$tag" --draft=false --latest

@@ -153,10 +153,14 @@ starts it again.
 
 To release:
 
-1. `.\Build-Setup.ps1 -Version 1.0.1` (writes `$LauncherVersion` in
-   `DeathlyLauncher.ps1`, then builds as usual).
-2. A GitHub release tagged `v1.0.1` with `dist\DeathlyLauncher-Setup.exe`
-   attached, named exactly that.
+1. Set `$LauncherVersion` in `DeathlyLauncher.ps1` to the new version, for example
+   `1.0.2`. On Windows, `.\Build-Setup.ps1 -Version 1.0.2` also does this.
+2. After merging, push the matching tag, for example `V1.0.2`, on the release
+   commit. The [Windows workflow](.github/workflows/windows-release.yml) checks
+   the version, tests and builds on Windows, then verifies the uploaded
+   `DeathlyLauncher-Setup.exe` digest before publishing the latest release.
+3. For a matching Mac download, follow the [Mac release steps](macos/README.md)
+   once the Windows release is public.
 
 The version must go up for installed copies to offer it. Keep the source in
 git, or at least back it up: the setup file carries `DeathlyLauncher.ps1`, but
