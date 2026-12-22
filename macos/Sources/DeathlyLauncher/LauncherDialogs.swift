@@ -15,10 +15,10 @@ struct LauncherDialogs: View {
             case .account(let old): AccountEditor(model: model, old: old)
             case .password(let account): PasswordDialog(model: model, account: account)
             case .remove(let account): RemoveDialog(model: model, account: account)
+            case .closeGame(let account): CloseGamesDialog(model: model, account: account)
+            case .closeGames: CloseGamesDialog(model: model, account: nil)
             case .unlock: GoldUnlockDialog(model: model)
             case .gold: GoldAppearanceDialog(model: model)
-            case .autoLogin:
-                AutoLoginDialog(model: model, cancel: { model.sheet = nil }, accept: { model.sheet = nil })
             }
         }
         .font(.system(size: 13))
@@ -92,7 +92,6 @@ private struct LauncherSettingsDialog: View {
     @State private var paths: [GameVersion: String] = [:]
     @State private var statuses: [GameVersion: InstallStatus] = [:]
     @State private var error: String?
-    @State private var confirmsRisk = false
     @FocusState private var focusedPath: GameVersion?
 
     private var version: String {
@@ -106,7 +105,7 @@ private struct LauncherSettingsDialog: View {
     var body: some View {
         DialogFrame(model: model, title: "Settings", width: 560) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("Appearance").fontWeight(.semibold)
                         Picker("App scale", selection: $draft.scale) {
@@ -125,29 +124,16 @@ private struct LauncherSettingsDialog: View {
                         installRow(.wizardUS)
                         installRow(.wizardEU)
                         installRow(.pirateUS)
+                        Text("Save changes to application paths before opening a game.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(LauncherColor.muted)
                     }
                     Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Toggle("Enable automated login", isOn: Binding(
-                            get: { draft.autoLoginEnabled },
-                            set: { enabled in
-                                if enabled && !draft.autoLoginRiskAcknowledged {
-                                    confirmsRisk = true
-                                } else {
-                                    try? draft.setAutoLoginEnabled(enabled)
-                                }
-                            }
-                        ))
-                        .toggleStyle(.checkbox)
-                        Text("Manual sign-in is available through the official launcher. Automated login is awaiting Mac verification.")
-                            .foregroundStyle(LauncherColor.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
                     Text(version).font(.system(size: 11)).foregroundStyle(LauncherColor.muted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(idealHeight: 355, maxHeight: 355)
+            .frame(idealHeight: 460, maxHeight: 460)
             DialogError(message: error)
             DialogActions(model: model, title: "Save", disabled: !model.settingsWritable, action: save)
         }
@@ -159,7 +145,9 @@ private struct LauncherSettingsDialog: View {
         .task {
             let initial = model.settings.installLocations
             if model.screenshots != nil {
-                statuses = [.wizardUS: .notFound, .wizardEU: .unsupported, .pirateUS: .notFound]
+                statuses = [.wizardUS: .candidate(URL(fileURLWithPath: "/Applications/Wizard101.app")),
+                            .wizardEU: .unsupported,
+                            .pirateUS: .candidate(URL(fileURLWithPath: "/Applications/Pirate101.app"))]
                 return
             }
             statuses = await Task.detached {
@@ -168,16 +156,6 @@ private struct LauncherSettingsDialog: View {
                     ($0, discovery.status(for: $0, saved: initial[$0]))
                 })
             }.value
-        }
-        .sheet(isPresented: $confirmsRisk) {
-            AutoLoginDialog(
-                model: model,
-                cancel: { confirmsRisk = false },
-                accept: {
-                    try? draft.setAutoLoginEnabled(true, consent: .acceptedAccountRisk)
-                    confirmsRisk = false
-                }
-            )
         }
     }
 
@@ -205,9 +183,24 @@ private struct LauncherSettingsDialog: View {
                     .accessibilityLabel("Browse for \(version.label)")
                 }
             }
-            Text(installDescription(status))
-                .font(.system(size: 11))
-                .foregroundStyle(LauncherColor.muted)
+            HStack(spacing: 8) {
+                Text(installDescription(status))
+                    .font(.system(size: 11))
+                    .foregroundStyle(LauncherColor.muted)
+                if version.hasOfficialMacClient {
+                    Spacer()
+                    Button("Open for manual sign-in") {
+                        model.sheet = nil
+                        model.launchManually(version)
+                    }
+                    .buttonStyle(LauncherButtonStyle())
+                    .accessibilityLabel("Open \(version.label) for manual sign-in")
+                    .disabled(
+                        candidatePath(status) == nil || model.isLaunching || model.isClosing
+                            || field.wrappedValue != (model.settings.installLocations[version]?.path ?? "")
+                    )
+                }
+            }
         }
     }
 
@@ -219,7 +212,7 @@ private struct LauncherSettingsDialog: View {
     private func installDescription(_ status: InstallStatus?) -> String {
         switch status {
         case .unsupported: "A Mac client is unavailable for this region."
-        case .candidate: "Application found. Launch verification is pending."
+        case .candidate: "Found. Publisher checked on launch."
         case .choose: "Multiple applications found. Browse to select one."
         case .savedLocationUnavailable: "The saved application could not be found. Browse to locate it."
         case .invalidSelection: "The saved selection could not be verified. Browse for the official application."
@@ -284,6 +277,7 @@ private struct AccountEditor: View {
                 GridRow {
                     Text("Password")
                     SecureField("Password", text: $password).labelsHidden().focused($focusedField, equals: .password)
+                        .disabled(!model.supportsPasswordStorage)
                 }
                 if old != nil {
                     GridRow {
@@ -328,13 +322,16 @@ private struct AccountEditor: View {
             }
             .textFieldStyle(.roundedBorder)
             .disabled(busy)
+            if !model.supportsPasswordStorage {
+                DialogError(message: "This local build needs a Secure Enclave to save passwords. Open a game from Settings to sign in manually.")
+            }
             if game == .wizardEU {
                 Text("A Mac client is unavailable for Wizard101 EU. You can still save this account.")
                     .font(.system(size: 11))
                     .foregroundStyle(LauncherColor.muted)
             }
             DialogError(message: error)
-            DialogActions(model: model, title: old == nil ? "Save account" : "Save changes", busy: busy, action: save)
+            DialogActions(model: model, title: old == nil ? "Save account" : "Save changes", disabled: old == nil && !model.supportsPasswordStorage, busy: busy, action: save)
         }
         .interactiveDismissDisabled(busy)
         .onAppear {
@@ -369,7 +366,7 @@ private struct AccountEditor: View {
                 case .duplicateDisplayName:
                     self.error = "Choose a different display name. This one is already in use."
                     focusedField = .name
-                case .secretWriteFailed, .secretReadFailed: self.error = "Keychain could not save the password. Unlock Keychain and try again."
+                case .secretWriteFailed, .secretReadFailed: self.error = "Could not access the password. Unlock this Mac and its login Keychain. Local builds require a Secure Enclave. You can also start a game from Settings."
                 default: self.error = "The account could not be saved. Open Logs for details."
                 }
             }
@@ -488,6 +485,46 @@ private struct RemoveDialog: View {
     }
 }
 
+private struct CloseGamesDialog: View {
+    @ObservedObject var model: LauncherModel
+    let account: Account?
+
+    private var title: String { account == nil ? "Close games" : "Close game" }
+
+    private var prompt: String {
+        if let account { return "Close the game for “\(account.displayName)”?" }
+        let names = model.accounts.filter { model.isRunning($0.id) }.map(\.displayName)
+        if names.isEmpty { return "Close the games opened from Settings?" }
+        return "Close the games for \(names.formatted(.list(type: .and))) and any games opened from Settings?"
+    }
+
+    var body: some View {
+        DialogFrame(model: model, title: title + "?") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(prompt)
+                Text("A character in a battle leaves it. Games that fail to close may be forced to quit.")
+                    .foregroundStyle(LauncherColor.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Spacer()
+                Button("Cancel") { model.sheet = nil }
+                    .buttonStyle(LauncherButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button(title, role: .destructive) {
+                    model.sheet = nil
+                    if let account {
+                        model.closeGame(account.id)
+                    } else {
+                        model.closeGames()
+                    }
+                }
+                .buttonStyle(LauncherButtonStyle(kind: .destructive))
+            }
+        }
+    }
+}
+
 private struct GoldUnlockDialog: View {
     @ObservedObject var model: LauncherModel
     @State private var signIn: Task<Void, Never>?
@@ -601,22 +638,6 @@ private struct GoldAppearanceDialog: View {
                     .accessibilityLabel("\(reset) \(title.lowercased())")
             }
         }
-    }
-}
-
-private struct AutoLoginDialog: View {
-    @ObservedObject var model: LauncherModel
-    let cancel: () -> Void
-    let accept: () -> Void
-
-    var body: some View {
-        DialogFrame(model: model, title: "Enable automated login?") {
-            Text(AutoLoginConsent.riskNotice)
-            DialogActions(model: model, title: "Enable automated login", cancelTitle: "Use manual sign-in", cancel: cancel, action: accept)
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(LauncherColor.text)
-        .background(LauncherColor.background)
     }
 }
 

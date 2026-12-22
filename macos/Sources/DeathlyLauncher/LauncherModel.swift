@@ -11,17 +11,19 @@ struct LauncherActivity: Identifiable {
 }
 
 enum LauncherSheet: Identifiable {
-    case settings, account(Account?), password(Account), remove(Account), unlock, gold, autoLogin
+    case closeGame(Account), closeGames
+    case settings, account(Account?), password(Account), remove(Account), unlock, gold
 
     var id: String {
         switch self {
+        case .closeGame(let account): "close-\(account.id)"
+        case .closeGames: "close-all"
         case .settings: "settings"
         case .account(let account): account?.id.uuidString ?? "add"
         case .password(let account): "password-\(account.id)"
         case .remove(let account): "remove-\(account.id)"
         case .unlock: "unlock"
         case .gold: "gold"
-        case .autoLogin: "auto-login"
         }
     }
 }
@@ -48,6 +50,8 @@ final class LauncherModel: ObservableObject {
 
     let directory: URL
     let screenshots: URL?
+    let supportsPasswordStorage: Bool
+    let hasLoginHelper: Bool
     private let settingsStore: SettingsStore
     private let accountStore: AccountStore
     private let themeStore: GoldThemeStore
@@ -61,9 +65,12 @@ final class LauncherModel: ObservableObject {
         let directory = screenshots == nil
             ? URL.applicationSupportDirectory.appendingPathComponent("DeathlyLauncher", isDirectory: true)
             : FileManager.default.temporaryDirectory.appendingPathComponent("DeathlyLauncher-fixtures-\(UUID())", isDirectory: true)
-        let secrets: any SecretStore = screenshots == nil ? KeychainSecretStore() : FixtureSecrets()
+        let keychain = KeychainSecretStore.forApplication()
+        supportsPasswordStorage = screenshots != nil || keychain.supportsPasswordStorage
+        let secrets: any SecretStore = screenshots == nil ? keychain : FixtureSecrets()
         self.directory = directory
         self.screenshots = screenshots
+        hasLoginHelper = screenshots != nil || GameLogin.available
         settingsStore = SettingsStore(directory: directory)
         accountStore = AccountStore(directory: directory, secrets: secrets)
         themeStore = GoldThemeStore(directory: directory)
@@ -314,9 +321,236 @@ final class LauncherModel: ObservableObject {
         }
     }
 
+    @Published private(set) var isLaunching = false
+    @Published private(set) var isClosing = false
+    @Published private var running = Set<UUID>()
+    var hasRunningGames: Bool { !running.isEmpty }
+    func isRunning(_ id: UUID) -> Bool { running.contains(id) }
+    #if DEBUG
+    func prepareRunningFixture() {
+        if screenshots != nil { running = Set(selected) }
+    }
+    #endif
+
+    private var sessions: [UUID: GameSession] = [:]
+    private let manualIDs: [GameVersion: UUID] = [.wizardUS: UUID(), .pirateUS: UUID()]
+    private var pendingVerification = Set<GameVersion>()
+
+    func closeGames() { close(Array(sessions.keys)) }
+    func closeGame(_ id: UUID) { close([id]) }
+
+    private func close(_ ids: [UUID]) {
+        guard !isClosing, !isLaunching else { return }
+        isClosing = true
+        Task {
+            defer { isClosing = false }
+            await withTaskGroup(of: (UUID, Bool).self) { group in
+                for id in ids {
+                    guard let session = sessions[id] else { continue }
+                    group.addTask { (id, await session.close()) }
+                }
+                for await (id, success) in group {
+                    if success { forget(id) }
+                    report(success ? "Game closed." : "Could not safely close the game. Close it manually.",
+                           success ? .info : .warning)
+                }
+            }
+        }
+    }
+
+    private func forget(_ id: UUID) {
+        sessions[id] = nil
+        running.remove(id)
+    }
+
+    func launchManually(_ game: GameVersion) {
+        if let id = manualIDs[game] { begin([(id, game)]) }
+    }
+
+    var launchQueue: [(UUID, GameVersion)] {
+        let games = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0.game) })
+        return LaunchQueue.ordered(selected, games: games, running: running)
+    }
+
     func launch() {
+        let queue = launchQueue
+        if queue.count < selected.count { report("Skipped running or unsupported accounts.", .warning) }
+        begin(queue)
+    }
+
+    private func begin(_ requests: [(UUID, GameVersion)]) {
+        guard screenshots == nil, !isLaunching, !isClosing else { return }
+        // Only accounts present at the time of the click may supply credentials.
+        // Manual requests use separate IDs and never enter the sign-in path.
+        let queued = Dictionary(uniqueKeysWithValues: accounts.map { ($0.id, $0) })
+        let locations = settings.installLocations
         showsActivity = true
-        record(.macLaunchUnavailable, .warning)
+        isLaunching = true
+        Task {
+            defer { isLaunching = false }
+            var blocked = Set<GameVersion>()
+            for (id, game) in requests {
+                guard !running.contains(id), !blocked.contains(game), !pendingVerification.contains(game) else {
+                    report("\(game.label) skipped to avoid a duplicate launch.", .warning)
+                    continue
+                }
+                let saved = locations[game]
+                let account = queued[id]
+                guard settings.installLocations[game] == saved,
+                      manualIDs[game] == id || (account?.game == game && selected.contains(id)
+                          && accounts.first(where: { $0.id == id }) == account) else {
+                    report("Skipped \(game.label) because its account or install location changed.", .warning)
+                    continue
+                }
+                let plan = await Task.detached { () -> GameLaunch? in
+                    guard case let .candidate(url) = InstallDiscovery().status(for: game, saved: saved),
+                          let plan = GameLaunch(game: game, app: url), plan.verifiedPublisher() else { return nil }
+                    return plan
+                }.value
+                guard let plan else {
+                    report("No verified \(game.label) installation. Check its location in Settings.", .warning)
+                    blocked.insert(game)
+                    continue
+                }
+                var quickAccount: Account?
+                if let account {
+                    if !account.permitsAutoLogin {
+                        report("Sign-in is paused. Save the password again with Edit to resume.", .warning)
+                    } else if !hasLoginHelper {
+                        record(.gameLoginManual, .warning)
+                    } else {
+                        quickAccount = account
+                    }
+                }
+                report(quickAccount == nil ? "Starting \(game.label) for manual sign-in." : "Starting \(game.label) for automatic sign-in.")
+                switch await GameSession.launch(plan) {
+                case .unavailable, .exited:
+                    blocked.insert(game)
+                    await official(plan, reason: "Direct start failed or the client exited immediately.")
+                case .uncertain:
+                    pendingVerification.insert(game)
+                    report("Could not identify a unique \(game.label) client. Check for an open game before restarting DeathlyLauncher.", .warning)
+                case .running(let session):
+                    sessions[id] = session
+                    running.insert(id)
+                    if quickAccount != nil && !session.canAttributeLogin {
+                        quickAccount = nil
+                        report("Cannot isolate one \(game.game) client. Sign in manually.", .warning)
+                    }
+                    if quickAccount == nil { report("\(game.label) opened. Sign in manually.") }
+                    // A shared log can only be attributed during this serialized launch.
+                    if !sessions.values.contains(where: { $0 !== session && $0.plan.game == game }) {
+                        var checked = false
+                        var outdated = false
+                        for _ in 0..<20 {
+                            if session.terminated { break }
+                            if let mismatch = await session.needsUpdate() {
+                                checked = true
+                                if mismatch {
+                                    outdated = true
+                                    blocked.insert(game)
+                                    report("\(game.label) requires an update. Closing the new client.", .warning)
+                                    if await session.close() {
+                                        forget(id)
+                                        await official(plan, reason: "Update required.")
+                                    } else {
+                                        report("Close the game manually before updating.", .warning)
+                                    }
+                                }
+                                break
+                            }
+                            try? await Task.sleep(for: .milliseconds(500))
+                        }
+                        if outdated { quickAccount = nil }
+                        // Quick sign-in repeats the version check after loading.
+                        if !checked && !session.terminated && quickAccount == nil {
+                            report("\(game.label) did not report a server version. If prompted to update, use its official launcher.", .warning)
+                        }
+                    }
+                    if sessions[id] != nil { monitor(session, id: id) }
+                    if let account = quickAccount, sessions[id] === session, !session.terminated {
+                        let outcome = await quickSignIn(session, account: account, id: id, saved: saved)
+                        if outcome == .outdated { blocked.insert(game) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func quickSignIn(_ session: GameSession, account: Account, id: UUID, saved: URL?) async -> GameLogin.Outcome {
+        let game = session.plan.game
+        record(.gameLoginStarted)
+        let result = await GameLogin.fill(session, account: account, store: accountStore,
+            enabled: {
+                self.selected.contains(account.id) && account.permitsAutoLogin
+                    && self.accounts.contains(account) && self.settings.installLocations[game] == saved
+                    && self.sessions[id] === session
+            },
+            report: { self.report($0) })
+        if let refreshed = try? accountStore.load() { accounts = refreshed }
+        switch result {
+        case .accepted:
+            record(.gameLoginAccepted)
+            report("Signed in to \(game.game).")
+        case .outdated:
+            record(.gameLoginOutdated, .warning)
+            report("\(game.game) requires an update. Closing the new client.", .warning)
+            if await session.close() {
+                forget(id)
+                await official(session.plan, reason: "Update required.")
+            } else {
+                report("Close the game manually before updating.", .warning)
+            }
+        case .reservationFailed:
+            report("Could not reserve a single sign-in attempt. Nothing was typed. Sign in manually.", .warning)
+        case .keychain:
+            record(.gameLoginKeychain, .warning)
+            report("Could not prepare the saved credentials. Check Keychain access and the username using Reveal password. Sign in manually.", .warning)
+        case .logUnavailable:
+            record(.gameLoginLogUnavailable, .warning)
+            report("Cannot read the \(game.game) client log. Sign in manually.", .warning)
+        case .unverified:
+            record(.gameLoginUnverified, .warning)
+            report("The \(game.game) window or sign-in helper could not be verified. Nothing was typed. Sign in manually.", .warning)
+        case .stopped:
+            record(.gameLoginStopped, .warning)
+            report("The \(game.game) login screen was not found, or more than one game window was open. Nothing was typed. Sign in manually.", .warning)
+        case .refused:
+            record(.gameLoginRefused, .warning)
+            report("Login refused. Automatic sign-in is paused for this account. Check the password, then save it again with Edit to retry.", .warning)
+        case .unknown:
+            record(.gameLoginUnconfirmed, .warning)
+            report("The sign-in result was not confirmed. Automatic sign-in is paused for this account. Finish in the game window, then save the password again with Edit to retry.", .warning)
+        case .manual:
+            record(.gameLoginManual, .warning)
+            report("Automatic sign-in is unavailable. Sign in manually.", .warning)
+        }
+        return result
+    }
+
+    private func official(_ plan: GameLaunch, reason: String) async {
+        guard await Task.detached(operation: { plan.verifiedPublisher() }).value else {
+            report("The official app could not be verified. Check Settings.", .error)
+            return
+        }
+        report("\(plan.game.label) \(reason) Opening the official launcher. Update and sign in there. Close games cannot control this launcher.", .warning)
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: plan.app, configuration: .init())
+        } catch { report("The official launcher could not open. Check Settings.", .error) }
+    }
+
+    private func monitor(_ session: GameSession, id: UUID) {
+        Task { [weak self] in
+            while !session.terminated {
+                try? await Task.sleep(for: .seconds(1))
+                guard self?.sessions[id] === session else { return }
+            }
+            guard let self, self.sessions[id] === session else { return }
+            self.forget(id)
+            if !self.isClosing {
+                self.report("\(session.plan.game.label) exited outside DeathlyLauncher.", .warning)
+            }
+        }
     }
 
     func open(_ url: URL) {

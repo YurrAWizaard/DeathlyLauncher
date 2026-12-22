@@ -34,13 +34,22 @@ public enum LogMessage: String, Sendable {
     case eventsTimedOut = "The guild events request timed out."
     case eventsInvalidResponse = "The guild events service returned an invalid response."
     case eventsRequestFailed = "The guild events request failed."
-    case macLaunchUnavailable = "Mac game launch is awaiting verification. Open the official game launcher to sign in manually."
     case discordMembershipLost = "Deathly Gold membership could not be verified. Sign in again to restore your appearance."
     case discordMembershipUnknown = "Discord membership could not be checked. Your saved appearance is still active."
     case discordCheckFailed = "Discord sign-in could not be checked."
     case updateCheckFailed = "Could not check for launcher updates."
     case updateDownloadStarted = "Downloading launcher update..."
     case updateInstallFailed = "The launcher update failed. Your current version is still installed."
+    case gameLoginStarted = "Automatic sign-in started."
+    case gameLoginAccepted = "Automatic sign-in accepted."
+    case gameLoginOutdated = "Automatic sign-in stopped: the client is out of date."
+    case gameLoginKeychain = "Automatic sign-in skipped: the saved credentials could not be prepared."
+    case gameLoginLogUnavailable = "Automatic sign-in stopped: the client log was unavailable."
+    case gameLoginUnverified = "Automatic sign-in stopped: the game window or helper could not be verified."
+    case gameLoginStopped = "Automatic sign-in stopped: no single ready login window was found."
+    case gameLoginRefused = "Automatic sign-in was refused by the login server."
+    case gameLoginUnconfirmed = "Automatic sign-in result was not confirmed."
+    case gameLoginManual = "Automatic sign-in unavailable. Manual sign-in used."
 }
 
 public struct ActivityEntry: Equatable, Sendable {

@@ -1,12 +1,47 @@
 # DeathlyLauncher for macOS research
 
-Reviewed December 17, 2026. **Documented** identifies source-backed findings, with historical and Windows-only evidence called out where applicable. **Unknown** identifies gaps for testing. **Verified on this Mac** has no entries. The research host runs Linux and had no installed macOS game or wrapper to inspect.
+## Verified on Apple silicon, December 18, 2026
+
+The local diagnostic found macOS 15.6.1 (24G90) on arm64. Running an x86_64 system executable succeeded. Both embedded Wine preloaders are Intel binaries and use Rosetta on this Mac. The Swift launcher runs natively.
+
+| US standalone | Wizard101 | Pirate101 |
+| --- | --- | --- |
+| Bundle | `/Applications/Wizard101.app` | `/Applications/Pirate101.app` |
+| Bundle ID | `com.kingsisle.wizard101` | `com.codeweavers.pirate101` |
+| Native executable | `Contents/MacOS/Wizard101` | `Contents/MacOS/Pirate101` |
+| Embedded runner relative to bundle | `Contents/SharedSupport/wizard101/bin/wine` | `Contents/SharedSupport/pirate101/bin/wine` |
+| Private bottle relative to `~/Library/Application Support` | `Wizard101/Bottles/wizard101` | `Pirate101/Bottles/pirate101_64` |
+| Patcher in game directory | `Wizard101.exe` | `Pirate101.exe` |
+| Direct client below Bin | `WizardGraphicalClient.exe` | `Pirate.exe` |
+| Version and logs below Bin | `revision.dat`, `WizardClient.log` | `revision.dat`, `Logs/Captains.log`, `Logs/Captains_###.log` |
+
+Each live game directory is under its private bottle at `drive_c/ProgramData/KingsIsle Entertainment/<game>`. The bundled template also contains a patcher. The app leaves the template and installed files alone. Actual game starts can write their own runtime state and logs. No authenticated patcher-to-client handoff was observed.
+
+### Verification and dispatch
+
+Both bundles passed a Security framework check for an Apple signing chain, team `2C6PJVJ4XC` and the specific signed identifier above. Each failed the other game's requirement. Pirate101's embedded designated requirement names `com.kingsisle.pirate101`, inconsistent with its actual signed identifier. The explicit publisher and identifier requirement passed. No system security settings were changed. Discovery only offers candidates. Launch rechecks publisher identity and requires the observed embedded runner and private client for direct dispatch.
+
+Inspection of the installed Wine scripts and live tests confirmed the argument array in [GameLaunch.swift](Sources/LauncherCore/GameLaunch.swift). Supply the absolute private bottle, private scope, `--no-update`, the guest Bin path for `--workdir`, and the full guest client path for `--cx-app`. After the separator, pass the US server, port 12000 and English language using the Windows flags. The native working directory is the host Bin. A manual launch sends no account fields. EU and Steam remain unavailable.
+
+### Ownership, updates and login
+
+The waiting wrapper is a Wine helper. AppKit registers the PE basename as a separate application reparented to PID 1 with no bundle identifier or reliable launch date. The kernel image may resolve to the vendor preloader or a temporary hard link. Comparing device and inode handled both. A launch-specific empty stdin pipe survived reparenting in both games. The launcher retains its read end and checks the child's inherited pipe handle, effective user, PE name, Wine temporary directory, preloader, PID and kernel birth time. It repeats verification before requesting termination and before any force quit after ten seconds. A test with two clients of each game closed each individually while confirming that every remaining session stayed verified. A fresh launcher process cannot claim old sessions.
+
+Both revision files were short text records. Numbered Pirate logs contained matching server revisions during a multi-client probe. Several short starts of each game produced no new marker. Never infer a mismatch from missing data. During the first ten seconds after registration the app reads up to 256 KiB per matching file per poll, excludes previously seen bytes and rejects conflicting revisions. It skips decisions when another client shares the log. No real pending patch was available to verify an update. The official application handles all patching.
+
+The direct Wizard101 client exposed no addressable child fields. Five read-only probes of the installed official patcher identified a unique #32770 dialog with username 1014, masked password 1015 and Login 1012. Wizard101.exe starts PatchClient/BankA or BankB/WizardLauncher.exe. Both banks had WizardLauncher.Log.txt. These are observed implementation details without a vendor integration guarantee.
+
+Build 9 uses a helper in the installed Wine environment, with a private Windows job for bootstrapper descendants, path and field checks, native foreground verification and an anonymous input pipe. It uses a separate status pipe for process tracking. Only a fresh successful reply and an identified client can clear the persisted submission hold. Real job membership, log format after submission and status pipe inheritance across the official launch remain unverified.
+
+## Earlier research, December 17, 2026
+
+The following source review and open questions predate the Mac probes above. Use the local evidence above for these two installed versions.
 
 ## Collecting evidence on a Mac
 
 From the root of this branch, run `/bin/bash macos/diagnose.sh`. For a nonstandard installation, append the absolute path to the app or its containing directory as one quoted argument. Review the terminal output before sharing it privately. Do not check it into Git or post it to the PR.
 
-The [diagnostic](diagnose.sh) looks in system and user Applications and game-related Application Support directories. These are search roots, not claims about installed paths. It reports OS and architecture, selected bundle metadata, recognized filenames and paths with unfamiliar components masked. It never runs a game, requests privileges, reads log contents, inspects process arguments or sends data. Missing entries can mean a renamed app, nonstandard search root or limited access. The output cannot establish the correct launch command, successful sign-in or support for concurrent clients. Wait for the inventory before implementing launch code. Request targeted follow-up evidence where needed.
+The [diagnostic](diagnose.sh) looks in system and user Applications and game-related Application Support directories. These are search roots, not claims about installed paths. It reports OS and architecture, selected bundle metadata, recognized filenames and paths with unfamiliar components masked. It never runs a game, requests privileges, reads log contents, inspects process arguments or sends data. Missing entries can mean a renamed app, nonstandard search root or limited access. The output cannot establish the correct launch command, successful sign-in or support for concurrent clients. The local tests above used this inventory to guide targeted verification.
 
 ## Game and wrapper availability
 
@@ -44,7 +79,7 @@ The [diagnostic](diagnose.sh) looks in system and user Applications and game-rel
 
 **Documented in the repo.** Global SendKeys with forced focus led to an account lockout. Window-targeted messages also produced a rejected password and suspicious-login warning in earlier testing, including when credentials looked correct. The GUI still uses window-targeted messages on Windows. The launcher dialog's enabled Login button only establishes that both fields are nonempty. The custom game client has no equivalent control. [Development login notes](../DEVELOPMENT.md#how-login-works-in-quicklauncherbat-and-why-its-manual-there), [Steam dialog checks](../DEVELOPMENT.md#fallback-the-wizard101-launcher)
 
-**Recommendation.** Ship the official-app open and manual sign-in path first. Keep macOS automation disabled pending evidence from installed wrappers. Use read-only process and window diagnostics first, then a dummy form with throwaway text to evaluate field targeting, timing, multiple windows, permission denial and focus changes. If later evidence supports opt-in assisted entry, prefer the same-bottle helper for exact Win32 window/control identity and no macOS event-posting permission. Keep submission manual until exact targeting and a single opt-in submission can be verified. Treat missing, stale or ambiguous targets, uncertain login readiness, partial input, timeouts and login warnings as a stop with manual recovery and no automatic retry. Exclude global key events, forced focus for typing, clipboard delivery, wrapper modifications and process injection. Where only a custom-drawn screen exists and exact field delivery cannot be validated, keep manual entry.
+**Original recommendation before local probes.** Ship the official-app open and manual sign-in path first. Keep macOS automation disabled pending evidence from installed wrappers. Use read-only process and window diagnostics first, then a dummy form with throwaway text to evaluate field targeting, timing, multiple windows, permission denial and focus changes. If later evidence supports opt-in assisted entry, prefer the same-bottle helper for exact Win32 window/control identity and no macOS event-posting permission. Keep submission manual until exact targeting and a single opt-in submission can be verified. Treat missing, stale or ambiguous targets, uncertain login readiness, partial input, timeouts and login warnings as a stop with manual recovery and no automatic retry. Exclude global key events, forced focus for typing, clipboard delivery, wrapper modifications and process injection. Where only a custom-drawn screen exists and exact field delivery cannot be validated, keep manual entry.
 
 **Recommendation.** Store passwords in a per-user, non-synchronizing macOS Keychain generic-password item with a stable app service and opaque account UUID. Store only account metadata in user Application Support and update it atomically. Keep one stable signing identity and bundle identifier across updates so Keychain access can be tested across replacements. Read secrets only at the point of explicit reveal or verified use. Keep secrets out of diagnostics, process arguments and environment, logs, shell commands, automatic clipboard transfers and temporary files. Only the player’s explicit Copy action in Reveal password may write a password to the clipboard. If a helper is proven viable, use a per-launch private IPC channel and pass secrets only after the child verifies its target. If Keychain access is denied or a saved item is absent, preserve the metadata and surface manual recovery. Windows DPAPI credentials are tied to the originating Windows user and machine, so macOS users re-enter passwords. [Apple Keychain](https://developer.apple.com/documentation/security/using-the-keychain-to-manage-user-secrets), [Apple generic password class](https://developer.apple.com/documentation/security/ksecclassgenericpassword), [Windows account storage](../DEVELOPMENT.md#where-things-are-saved)
 
@@ -76,3 +111,9 @@ The [diagnostic](diagnose.sh) looks in system and user Applications and game-rel
 **Documented.** [Sparkle 2.11.0's downloader](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Downloader/SPUDownloader.m) rejects local file URLs. The update delegate can reject an [appcast item before download](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUpdaterDelegate.html). The [enclosure and signature keys](https://github.com/sparkle-project/Sparkle/blob/2.11.0/Sparkle/SUConstants.m) identify the archive signature.
 
 **Design decision.** The first HTTPS download checks size, GitHub SHA-256 and a detached Ed25519 signature against the public key in the app. Its temporary file is deleted. Sparkle downloads again only after the signed feed matches that exact signature, version, archive URL and length. Verification before extraction is mandatory. This trades bandwidth for using the supported Sparkle download mechanism without an unchecked handoff. End-to-end signed replacement is untested.
+
+### Build 10 startup verification
+
+The earlier preflight used a null device, which the helper rejects. A corrected no-input run with a closed anonymous pipe reached READY in the official launcher and then stopped without input. All three AppKit samples showed the expected engine, temporary executable and inactive patcher. This reproduces a possible build 9 rejection even when the Wine dialog is ready. The player's exact failure remains unknown.
+
+Build 10 requests cooperative activation once if DeathlyLauncher is still frontmost and the new patcher identity is verified. It waits up to four seconds for native activation before accessing the Keychain. It checks for a pending helper stop before reserving a submission. A separate readiness-only test app failed helper validation from the temporary location, passed that check alongside the packaged build, and then stopped at the existing Wizard101 instance. Live handoff still needs a clean launch.

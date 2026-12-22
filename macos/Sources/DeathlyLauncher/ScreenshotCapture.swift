@@ -1,6 +1,7 @@
 #if os(macOS) && DEBUG
 import AppKit
 import SwiftUI
+import LauncherCore
 
 @MainActor
 func captureScreenshots(_ model: LauncherModel, at output: URL) async {
@@ -13,12 +14,16 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
 
-        func save(_ name: String, _ destination: LauncherSheet? = nil, width: CGFloat = 840, height: CGFloat = 620) async throws {
+        func save(
+            _ name: String,
+            _ destination: LauncherSheet? = nil,
+            size: CGSize = CGSize(width: 840, height: 620)
+        ) async throws {
             let content: AnyView
             if let destination {
                 content = AnyView(LauncherDialogs(model: model, destination: destination))
             } else {
-                content = AnyView(LauncherWindow(model: model, updater: updater).frame(width: width, height: height))
+                content = AnyView(LauncherWindow(model: model, updater: updater).frame(width: size.width, height: size.height))
             }
             let view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
             window.contentView = view
@@ -43,11 +48,9 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         model.showsEvents = true
         try await save("03-events")
         model.showsEvents = false
-        model.launch()
+        model.showsActivity = true
+        model.report("Signed in to Wizard101.")
         try await save("04-activity")
-        model.showsEvents = true
-        try await save("13-compact-panels", width: 720, height: 480)
-        model.showsEvents = false
         model.showsActivity = false
         guard let account = model.accounts.first else { throw CocoaError(.fileReadUnknown) }
         try await save("05-settings", .settings)
@@ -58,7 +61,31 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         try await save("10-deathly-gold-sign-in", .unlock)
         model.unlockFixture()
         try await save("11-deathly-gold-appearance", .gold)
-        try await save("12-auto-login-warning", .autoLogin)
+        model.prepareRunningFixture()
+        try await save("13-close-game", .closeGame(account))
+        try await save("14-close-games", .closeGames)
+        model.showsEvents = true
+        model.showsActivity = true
+        try await save("15-minimum-window", size: CGSize(width: 720, height: 480))
+        var scaledSettings = model.settings
+        scaledSettings.scale = .percent125
+        try model.saveSettings(scaledSettings)
+        try await save("16-scaled-window")
+        let logo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Assets/DeathlyLogo.png")
+        try model.saveTheme(GoldTheme(accentHex: "#86C4BB", backgroundImage: logo, logoImage: logo))
+        guard model.backgroundImage != nil, model.logo != nil else { throw CocoaError(.fileReadUnknown) }
+        model.showsEvents = false
+        model.showsActivity = false
+        try await save("17-custom-appearance")
+        try await model.saveAccount(account, name: "Edited fixture", username: "edited-fixture",
+                                    password: "", game: account.game)
+        guard try await model.reveal(account) == "fixture-only" else { throw CocoaError(.fileReadUnknown) }
+        try await model.remove(account)
+        guard model.accounts.count == 1, !model.selected.contains(account.id) else {
+            throw CocoaError(.fileReadUnknown)
+        }
         try? FileManager.default.removeItem(at: model.directory)
         exit(0)
     } catch {

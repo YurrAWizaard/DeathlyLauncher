@@ -2,29 +2,55 @@
 
 DeathlyLauncher is a fan-made launcher for Wizard101 and Pirate101. It is unaffiliated with KingsIsle Entertainment. The macOS build targets macOS 13 Ventura or later on Intel and Apple silicon. Install each game separately.
 
-## Current limitations
+See the [macOS design document](DESIGN.md) for the architecture, launch sequence, and failure handling.
 
-This is a development branch. No Mac release has been published. The app can manage accounts, settings, guild events and themes. Launch, automatic sign-in, game patch detection and closing games are unavailable until the installed Mac wrappers are verified. Choose **Launch status** to see details in Activity. Wizard101 EU and the Steam version have no supported Mac install target. Run `/bin/bash macos/diagnose.sh` on a Mac and review the output privately as described in [RESEARCH.md](RESEARCH.md).
+## Launching games
 
-## Install and use after a signed release
+DeathlyLauncher supports the tested US standalone Wizard101 and Pirate101 wrappers. Install each official app separately and complete its initial setup first. Apple silicon requires Rosetta for the tested Intel Wine runtimes. See [the verified layouts](RESEARCH.md). EU and Steam launch remain unavailable.
 
-1. Open `DeathlyLauncher-macOS.dmg` from the project's GitHub release and drag the app to Applications. If Applications requires administrator access, copy the app to your own `~/Applications` directory in Finder.
-2. Open DeathlyLauncher from the copied location. In Settings, select the installed official Wizard101 or Pirate101 app.
-3. Open the selected game and sign in through the official game client. The launcher can keep account metadata locally and store passwords in the macOS Data Protection Keychain. Re-enter passwords for any accounts previously saved on Windows.
+In Settings, choose the detected application or browse to the installed bundle and save. **Open for manual sign-in** starts a game without using a saved account.
 
-Keep Gatekeeper and System Integrity Protection enabled. Use a signed and notarized release for installation. See the [compatibility notes](RESEARCH.md) and [platform parity matrix](PARITY.md) for supported paths and current limitations.
+### Quick sign-in for Wizard101 US and Pirate101 US
+
+Select saved accounts in the order you want to play, then click **Launch & Sign In**. The launcher opens each game directly and attempts to submit its saved credentials once. This is the default even if the old Wizard101 toggle was off. Nothing launches on startup. Leave the login fields untouched until Activity reports the outcome.
+
+**Automatic sign-in can flag or lock a game account.** A refused or unconfirmed attempt pauses that account across restarts. Check the credentials before saving the password again with Edit to resume. Another open client of the same game can prevent reliable window or log identification. Sign in manually in that case. The maintainer tested automatic and manual login on both games. See [QA](QA.md).
+
+Activity reports startup, unexpected exits and version checks. A confirmed revision mismatch closes only the newly verified game and opens the official updater. If no revision appears and the game requests an update, close it and open the official app yourself. DeathlyLauncher never patches game files. Close game and Close games apply only to sessions verified during this run. If a client cannot be identified safely, close it yourself and restart DeathlyLauncher before retrying.
+
+## Install and update
+
+[Download DeathlyLauncher for macOS v1.0.1](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg) · [Installation and security guidance](INSTALL.md)
+
+The Mac app is ad hoc signed without Apple notarization. Update manually by replacing the app in Applications. To check the download, save the DMG and `SHA256SUMS.txt` from the same release in a folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Stop if the check fails.
+
+## Publish to the existing GitHub release
+
+After reviewing the Mac code, tag its commit with `macos-vX.Y.Z-N`, where N is an increasing Mac build number. For example, `macos-v1.0.1-16` targets the published Windows release `V1.0.1`. The [workflow](../.github/workflows/macos.yml) runs tests, builds the universal DMG, verifies the version and disabled update settings, and adds the Mac DMG, checksum and installation notes to that release. It preserves the Windows tag and installer. Branch pushes and pull requests only test the build.
 
 ## Build and test locally
 
-Use a Mac with Xcode and its command-line tools selected, and run these commands from the repository root.
+Use a Mac with Xcode and Zig 0.13.0. Run these commands from the repository root. Omitting DEATHLY_ZIG produces a manual-only local build. Release builds require it.
 
 ```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export DEATHLY_ZIG="$(command -v zig)"
 xcrun swift test --package-path macos
 ./macos/build-app.sh local 0.0.0 1
 open macos/dist/local-v0.0.0-1/DeathlyLauncher.app
 ```
 
-The local build produces an app and a disk image for testing. It uses an ad-hoc signature. Use it for development on the build Mac. It omits the release provisioning profile and Sparkle feed credentials, so Data Protection Keychain operations may be unavailable and update installation is disabled. To test password persistence across app replacements or to exercise the updater, use Developer ID builds made with the same bundle identifier and team.
+The local build produces an ad-hoc app and disk image for testing on the build Mac. It omits the release provisioning profile and Sparkle feed credentials. Update installation is disabled.
+
+### Local password storage
+
+Use the packaged local app, build 7 or later, on a Mac with a Secure Enclave. Older local builds could fail with missing entitlement `-34018`. Quit any older copy before opening the new one. If a save failed, add the account again or edit its password. Test with a dummy account first.
+
+Local builds use a separate, non-synchronizing login Keychain service for game passwords and Discord refresh tokens. Each item is authenticated and encrypted with AES-GCM using a key derived with the Secure Enclave. The hardware key uses `WhenUnlockedThisDeviceOnly`. Only ciphertext, a public key and the hardware-wrapped key representation go in the Keychain. No credential file is created. Account display names, usernames, game selections and IDs remain in local metadata.
+
+Without the required hardware, use Settings to open a game for manual sign-in. If the login Keychain is locked or access is denied, saving fails. A replacement ad-hoc build may trigger a Keychain permission prompt. Signed releases use the provisioned Data Protection Keychain. The two stores do not share passwords or refresh tokens. Expect to re-enter passwords and reconnect Discord when switching builds. A failed operation never switches stores.
+
+See [Apple’s Mac Keychain overview](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [Secure Enclave key storage](https://developer.apple.com/documentation/cryptokit/storing-cryptokit-keys-in-the-keychain).
 
 ### Capture screenshots
 
@@ -35,7 +61,7 @@ mkdir -p "$PWD/macos/dist/screenshots"
 xcrun swift run --package-path macos DeathlyLauncher --capture-screenshots "$PWD/macos/dist/screenshots"
 ```
 
-## Build a release
+## Future Developer ID release with updates
 
 Build both platforms from the source for one stable `vX.Y.Z` tag. Choose an integer build number greater than the previous Mac release's `CFBundleVersion`. Keep the bundle identifier `com.deathlylauncher.macos`, Developer ID team, and Sparkle key stable across releases.
 
@@ -52,6 +78,7 @@ sparkle_tools="$PWD/macos/.build/artifacts/sparkle/Sparkle/bin"
 Set the certificate name, provisioning profile path, and stored notarization profile name for your release machine. The Sparkle value passed to the build is the **public** key. Replace the example version and build number with the release values.
 
 ```sh
+export DEATHLY_ZIG="$(command -v zig)"
 export DEATHLY_SIGNING_IDENTITY='Developer ID Application: Your Name (TEAMID)'
 export DEATHLY_PROVISIONING_PROFILE='/absolute/path/to/DeathlyLauncher.provisionprofile'
 export DEATHLY_NOTARY_PROFILE='deathlylauncher-notary'

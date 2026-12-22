@@ -17,8 +17,6 @@ final class SettingsTests: XCTestCase {
     func testDefaultsAndMissingSettings() throws {
         let settings = LauncherSettings()
         XCTAssertEqual(settings.scale, .system)
-        XCTAssertFalse(settings.autoLoginEnabled)
-        XCTAssertFalse(settings.autoLoginRiskAcknowledged)
         XCTAssertTrue(settings.selectedAccountIDs.isEmpty)
         XCTAssertTrue(settings.installLocations.isEmpty)
         XCTAssertNil(try SettingsStore(directory: directory).load())
@@ -32,7 +30,6 @@ final class SettingsTests: XCTestCase {
         let store = SettingsStore(directory: storeDirectory)
         var settings = LauncherSettings(
             scale: .percent125,
-            autoLoginEnabled: true,
             selectedAccountIDs: [first, second, first],
             installLocations: [.wizardUS: URL(fileURLWithPath: "/Games/Wizard's Édition.app")]
         )
@@ -53,8 +50,9 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(try manager.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertEqual(Set(document.keys), [
-            "scale", "autoLoginEnabled", "autoLoginRiskAcknowledged", "selectedAccountIDs", "installLocations"
+            "scale", "autoLoginEnabled", "selectedAccountIDs", "installLocations"
         ])
+        XCTAssertEqual(document["autoLoginEnabled"] as? Bool, false)
     }
 
     func testCorruptFileSurvivesReadAndInvalidSave() throws {
@@ -73,21 +71,35 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), malformed)
     }
 
-    func testLoadDeduplicatesSavedSelections() throws {
+    func testLegacySettingsPreserveSelectionsScaleAndPathsRegardlessOfConsent() throws {
         let first = UUID()
         let second = UUID()
+        let location = URL(fileURLWithPath: "/Games/Wizard101.app")
         let file = directory.appendingPathComponent("settings.json")
-        let data = try JSONSerialization.data(withJSONObject: [
-            "scale": 110,
-            "autoLoginEnabled": true,
-            "selectedAccountIDs": [first.uuidString, second.uuidString, first.uuidString],
-            "installLocations": [:]
-        ])
-        try data.write(to: file)
-        let settings = try XCTUnwrap(SettingsStore(directory: directory).load())
-        XCTAssertEqual(settings.selectedAccountIDs, [first, second])
-        XCTAssertTrue(settings.autoLoginEnabled)
-        XCTAssertFalse(settings.autoLoginRiskAcknowledged)
+        let store = SettingsStore(directory: directory)
+        let legacyOptions: [[String: Any]] = [
+            ["autoLoginEnabled": true],
+            ["autoLoginEnabled": false, "autoLoginRiskAcknowledged": true, "wizardLoginConsentVersion": 1],
+            ["autoLoginEnabled": true, "autoLoginRiskAcknowledged": true, "wizardLoginConsentVersion": 1],
+            [:]
+        ]
+        for options in legacyOptions {
+            var document: [String: Any] = [
+                "scale": 110,
+                "selectedAccountIDs": [first.uuidString, second.uuidString, first.uuidString],
+                "installLocations": ["wizardUS": location.absoluteString]
+            ]
+            document.merge(options) { _, new in new }
+            try JSONSerialization.data(withJSONObject: document).write(to: file)
+            let settings = try XCTUnwrap(store.load())
+            XCTAssertEqual(settings, LauncherSettings(scale: .percent110, selectedAccountIDs: [first, second],
+                                                       installLocations: [.wizardUS: location]))
+            try store.save(settings)
+            let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            XCTAssertEqual(saved["autoLoginEnabled"] as? Bool, false)
+            XCTAssertNil(saved["autoLoginRiskAcknowledged"])
+            XCTAssertNil(saved["wizardLoginConsentVersion"])
+        }
     }
 
     func testCredentialAndRemoteInstallLocationsAreRejected() throws {

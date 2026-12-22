@@ -71,6 +71,19 @@ final class DiscordTests: XCTestCase {
         XCTAssertEqual(state?.checkedAt, checkedAt)
     }
 
+    func testCancelledMembershipDoesNotPersist() async throws {
+        let http = MockHTTP([.response(200, tokens), .response(200, Data())]) { request in
+            if request.httpMethod == "GET" { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let service = makeService(http: http)
+        do {
+            _ = try await Task { try await service.signIn() }.value
+            XCTFail("Cancelled sign-in succeeded")
+        } catch is CancellationError {}
+        XCTAssertTrue(secrets.tokens().isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("gold.json").path))
+    }
+
     func testSignInLocksForNonmemberAndUnknown() async throws {
         for (status, expected): (Int, DiscordMembership) in [(404, .notMember), (401, .unknown), (302, .unknown)] {
             let service = makeService(http: MockHTTP([.response(200, tokens), .response(status, Data())]))
