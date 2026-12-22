@@ -1,7 +1,6 @@
 name: Windows launcher release
 on:
   push:
-    branches: [feature/launcher-ui-polish]
     tags: ['V*.*.*']
   pull_request:
     branches: [main]
