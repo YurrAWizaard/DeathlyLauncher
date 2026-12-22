@@ -1,7 +1,7 @@
 name: macOS launcher tests
 on:
   push:
-    branches: [macos-launcher]
+    branches: [macos-launcher, feature/launcher-ui-polish]
     tags: ['macos-v*']
     paths: ['macos/**', '.github/workflows/macos.yml']
   pull_request:
