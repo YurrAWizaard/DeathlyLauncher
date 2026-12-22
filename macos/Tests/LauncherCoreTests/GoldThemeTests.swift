@@ -18,6 +18,15 @@ final class GoldThemeTests: XCTestCase {
         XCTAssertEqual(GoldTheme.backgroundOpacity, 0.45)
     }
 
+    func testCardTextKeepsReadableAccentsWithoutChangingButtonFills() {
+        XCTAssertEqual(GoldTheme(accentHex: "#00FF80").accentTextHex, "#00FF80")
+        XCTAssertEqual(GoldTheme(accentHex: "#000000").accentTextHex, GoldTheme.defaultAccentHex)
+        XCTAssertEqual(GoldTheme(accentHex: "#000000").resolvedAccentHex, "#000000")
+        for accent in ["#000000", "#242723", "#777777", "#0000FF", "#FFFFFF", "#C9A04F"] {
+            XCTAssertGreaterThanOrEqual(contrast(GoldTheme(accentHex: accent).accentTextHex, "#242723"), 4.5)
+        }
+    }
+
     func testContrastAcrossAccentAndHover() {
         XCTAssertEqual(GoldTheme().onAccentHex, "#1B1D1A")
         XCTAssertEqual(GoldTheme(accentHex: "#000000").onAccentHex, "#F5F4EA")

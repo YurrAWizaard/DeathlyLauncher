@@ -13,12 +13,12 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         window.appearance = NSAppearance(named: .darkAqua)
         window.isReleasedWhenClosed = false
 
-        func save(_ name: String, _ destination: LauncherSheet? = nil) async throws {
+        func save(_ name: String, _ destination: LauncherSheet? = nil, width: CGFloat = 840, height: CGFloat = 620) async throws {
             let content: AnyView
             if let destination {
                 content = AnyView(LauncherDialogs(model: model, destination: destination))
             } else {
-                content = AnyView(LauncherWindow(model: model, updater: updater).frame(width: 840, height: 620))
+                content = AnyView(LauncherWindow(model: model, updater: updater).frame(width: width, height: height))
             }
             let view = NSHostingView(rootView: content.environment(\.colorScheme, .dark))
             window.contentView = view
@@ -45,6 +45,9 @@ func captureScreenshots(_ model: LauncherModel, at output: URL) async {
         model.showsEvents = false
         model.launch()
         try await save("04-activity")
+        model.showsEvents = true
+        try await save("13-compact-panels", width: 720, height: 480)
+        model.showsEvents = false
         model.showsActivity = false
         guard let account = model.accounts.first else { throw CocoaError(.fileReadUnknown) }
         try await save("05-settings", .settings)

@@ -37,6 +37,13 @@ public struct GoldTheme: Codable, Equatable, Sendable {
         return "#" + channels.map { String(format: "%02X", $0) }.joined()
     }
 
+    // A custom button fill can be too dark for small text on the launcher cards.
+    public var accentTextHex: String {
+        let accent = resolvedAccentHex
+        let ratio = (Self.luminance(of: accent) + 0.05) / (Self.luminance(of: "#242723") + 0.05)
+        return ratio >= 4.5 ? accent : Self.defaultAccentHex
+    }
+
     public var onAccentHex: String { Self.foregroundHex(on: resolvedAccentHex) }
     public var onHoverHex: String { Self.foregroundHex(on: hoverHex) }
 

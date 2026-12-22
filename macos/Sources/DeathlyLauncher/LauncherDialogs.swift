@@ -93,6 +93,7 @@ private struct LauncherSettingsDialog: View {
     @State private var statuses: [GameVersion: InstallStatus] = [:]
     @State private var error: String?
     @State private var confirmsRisk = false
+    @FocusState private var focusedPath: GameVersion?
 
     private var version: String {
         guard let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else {
@@ -190,10 +191,12 @@ private struct LauncherSettingsDialog: View {
                 HStack(spacing: 8) {
                     TextField("Application path", text: field, prompt: Text(candidatePath(status) ?? "No application selected"))
                         .textFieldStyle(.roundedBorder)
+                        .focused($focusedPath, equals: version)
                         .accessibilityLabel("\(version.label) application path")
                     if field.wrappedValue.isEmpty, let found = candidatePath(status) {
                         Button("Use found app") { paths[version] = found }
                             .buttonStyle(LauncherButtonStyle())
+                            .accessibilityLabel("Use found app for \(version.label)")
                     }
                     Button("Browse…") {
                         if model.screenshots == nil, let url = chooseFile(.applicationBundle) { paths[version] = url.path }
@@ -237,6 +240,7 @@ private struct LauncherSettingsDialog: View {
             if path == model.settings.installLocations[version]?.path { continue }
             guard path.hasPrefix("/"),
                   case .candidate(let url) = discovery.validate(URL(fileURLWithPath: path), for: version) else {
+                focusedPath = version
                 model.record(.installRejected, .warning)
                 error = "Choose the \(version.label) Mac application using Browse."
                 return
@@ -263,22 +267,23 @@ private struct AccountEditor: View {
     @State private var game: GameVersion = .wizardUS
     @State private var busy = false
     @State private var error: String?
-    @FocusState private var nameFocused: Bool
+    private enum Field: Hashable { case name, username, password }
+    @FocusState private var focusedField: Field?
 
     var body: some View {
         DialogFrame(model: model, title: old == nil ? "Add account" : "Edit account") {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
                 GridRow {
                     Text("Display name")
-                    TextField("Display name", text: $name).labelsHidden().focused($nameFocused)
+                    TextField("Display name", text: $name).labelsHidden().focused($focusedField, equals: .name)
                 }
                 GridRow {
                     Text("Username")
-                    TextField("Username", text: $username).labelsHidden()
+                    TextField("Username", text: $username).labelsHidden().focused($focusedField, equals: .username)
                 }
                 GridRow {
                     Text("Password")
-                    SecureField("Password", text: $password).labelsHidden()
+                    SecureField("Password", text: $password).labelsHidden().focused($focusedField, equals: .password)
                 }
                 if old != nil {
                     GridRow {
@@ -336,7 +341,7 @@ private struct AccountEditor: View {
             name = old?.displayName ?? ""
             username = old?.username ?? ""
             game = old?.game ?? .wizardUS
-            nameFocused = true
+            focusedField = .name
         }
         .onDisappear { password = "" }
     }
@@ -345,15 +350,25 @@ private struct AccountEditor: View {
         busy = true
         error = nil
         Task {
-            defer { busy = false }
             do {
                 try await model.saveAccount(old, name: name, username: username, password: password, game: game)
+                busy = false
                 model.sheet = nil
             } catch {
+                busy = false
                 switch error as? AccountStoreError {
-                case .missingDisplayName, .missingUsername: self.error = "Fill in the display name and username."
-                case .missingPassword: self.error = "Enter a password for this account."
-                case .duplicateDisplayName: self.error = "An account already uses that display name."
+                case .missingDisplayName:
+                    self.error = "Enter a display name."
+                    focusedField = .name
+                case .missingUsername:
+                    self.error = "Enter a username."
+                    focusedField = .username
+                case .missingPassword:
+                    self.error = "Enter a password for this account."
+                    focusedField = .password
+                case .duplicateDisplayName:
+                    self.error = "Choose a different display name. This one is already in use."
+                    focusedField = .name
                 case .secretWriteFailed, .secretReadFailed: self.error = "Keychain could not save the password. Unlock Keychain and try again."
                 default: self.error = "The account could not be saved. Open Logs for details."
                 }
@@ -536,6 +551,7 @@ private struct GoldAppearanceDialog: View {
                         .accessibilityLabel("Accent preview \(draft.resolvedAccentHex)")
                     Button("Reset") { draft.accentHex = GoldTheme.defaultAccentHex }
                         .buttonStyle(LauncherButtonStyle())
+                        .accessibilityLabel("Reset accent colour")
                 }
                 if GoldTheme.normalizedAccentHex(draft.accentHex) == nil {
                     Text("Enter a hex colour such as #C9A04F. Gold is used for invalid colours.")
