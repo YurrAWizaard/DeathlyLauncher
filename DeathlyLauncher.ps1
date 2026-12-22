@@ -1145,6 +1145,9 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 public static class WizWindowHelper {
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+    public static extern void SetCurrentProcessExplicitAppUserModelID(string appId);
+
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -1681,6 +1684,14 @@ try {
 } catch {
     # Any error: this is a tidy-up, never a reason not to start.
     Write-LogEvent -Level DEBUG -Source 'Startup' -Message "Could not stop games inheriting this launcher's error output." -ErrorRecord $_
+}
+
+# Give the GUI its own taskbar group before WPF creates any windows. Otherwise
+# Windows can show the PowerShell host's icon instead of the launcher's logo.
+try {
+    [WizWindowHelper]::SetCurrentProcessExplicitAppUserModelID('Deathly.DeathlyLauncher')
+} catch {
+    Write-LogEvent -Level WARN -Source 'Startup' -Message 'Could not set the launcher taskbar identity.' -ErrorRecord $_
 }
 
 # ---------- Theme ----------
@@ -3739,6 +3750,7 @@ $bodyXaml
     [xml]$xaml = $dialogXaml.Replace('__THEME__', $ThemeResources)
     $reader = New-Object System.Xml.XmlNodeReader $xaml
     $dlg = [Windows.Markup.XamlReader]::Load($reader)
+    $dlg.Icon = $window.Icon
 
     # WPF only accepts an owner that is already on screen (the first-run setup
     # dialog opens before the main window).
@@ -4596,6 +4608,7 @@ function New-ArrangeFrame($record) {
     $presets = ($WindowPresets | ForEach-Object { "            <MenuItem Header=`"$($_[0]) × $($_[1])`" Tag=`"size:$($_[0])x$($_[1])`"/>" }) -join "`n"
     [xml]$xaml = $ArrangeFrameXaml.Replace('__THEME__', $ThemeResources).Replace('__PRESETS__', $presets)
     $frame = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+    $frame.Icon = $window.Icon
     $frame.Title = "Arrange: $($record.Name)"
     $record.Frame      = $frame
     $record.SizeText   = $frame.FindName('SizeText')
