@@ -316,18 +316,22 @@ struct LauncherWindow: View {
                     enabled: !model.selectable.isEmpty && model.settingsWritable,
                     help: "Select every account with an available password"
                 ) { model.selectAll() }
+                if model.selected.count > 1 {
+                    Text("\(model.selected.count) selected")
+                        .foregroundStyle(LauncherColor.muted)
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button {} label: { Label("Close games", systemImage: "xmark.circle") }
                     .buttonStyle(LauncherButtonStyle())
                     .disabled(true)
                     .help(LauncherModel.closeUnavailable)
                 Button(action: model.launch) {
-                    Label(model.selected.count > 1 ? "Launch \(model.selected.count)" : "Launch", systemImage: "play.fill")
+                    Label("Launch status", systemImage: "info.circle")
                         .frame(minWidth: 112)
                 }
-                .disabled(model.selected.isEmpty)
                 .buttonStyle(LauncherButtonStyle(kind: .primary, theme: model.effectiveTheme))
-                .help("Show the Mac launch status in Activity.")
+                .help("Game launch is unavailable on Mac. Show details in Activity.")
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)

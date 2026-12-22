@@ -4,7 +4,7 @@ DeathlyLauncher is a fan-made launcher for Wizard101 and Pirate101. It is unaffi
 
 ## Current limitations
 
-This is a development branch. No Mac release has been published. The app can manage accounts, settings, guild events and themes. Launch, automatic sign-in, game patch detection and closing games are unavailable until the installed Mac wrappers are verified. The Launch action reports this in Activity. Wizard101 EU and the Steam version have no supported Mac install target. Run `/bin/bash macos/diagnose.sh` on a Mac and review the output privately as described in [RESEARCH.md](RESEARCH.md).
+This is a development branch. No Mac release has been published. The app can manage accounts, settings, guild events and themes. Launch, automatic sign-in, game patch detection and closing games are unavailable until the installed Mac wrappers are verified. Choose **Launch status** to see details in Activity. Wizard101 EU and the Steam version have no supported Mac install target. Run `/bin/bash macos/diagnose.sh` on a Mac and review the output privately as described in [RESEARCH.md](RESEARCH.md).
 
 ## Install and use after a signed release
 
