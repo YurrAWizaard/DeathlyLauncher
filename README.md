@@ -2,7 +2,7 @@
 
 DeathlyLauncher is a fan-made launcher for **Wizard101** and **Pirate101** from the Deathly Wizards guild. Start games directly, sign in with saved accounts and launch several clients in the order you select them.
 
-**[Download for Windows](https://github.com/YurrAWizaard/DeathlyLauncher/releases/latest/download/DeathlyLauncher-Setup.exe)** · **[Download for macOS](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg)** · [All releases](https://github.com/YurrAWizaard/DeathlyLauncher/releases) · [Join our Discord](https://discord.gg/deathlywizards)
+**[Download for Windows](https://github.com/YurrAWizaard/DeathlyLauncher/releases/latest/download/DeathlyLauncher-Setup.exe)** · **[Download for macOS](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.2/DeathlyLauncher-macOS.dmg)** · [All releases](https://github.com/YurrAWizaard/DeathlyLauncher/releases) · [Join our Discord](https://discord.gg/deathlywizards)
 
 | Feature | Windows | macOS |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ For Wizard101 US on Steam, open Steam and sign in first. You can run one Steam a
 
 ### macOS
 
-1. Download [DeathlyLauncher-macOS.dmg](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg), open it and drag **DeathlyLauncher** to **Applications**. On Apple silicon, the games require Rosetta.
+1. Download [DeathlyLauncher-macOS.dmg](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.2/DeathlyLauncher-macOS.dmg), open it and drag **DeathlyLauncher** to **Applications**. On Apple silicon, the games require Rosetta.
 2. Open DeathlyLauncher from Applications. In **Settings**, confirm the locations of the official game apps and save.
 3. Add your accounts, select them in launch order and click **Launch & Sign In**. Leave the login fields untouched while the launcher signs you in. For manual login without a saved account, choose **Settings → Open for manual sign-in**.
 

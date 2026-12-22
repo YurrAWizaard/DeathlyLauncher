@@ -20,7 +20,7 @@ Activity reports startup, unexpected exits and version checks. A confirmed revis
 
 ## Install and update
 
-[Download DeathlyLauncher for macOS v1.0.1](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.1/DeathlyLauncher-macOS.dmg) · [Installation and security guidance](INSTALL.md)
+[Download DeathlyLauncher for macOS v1.0.2](https://github.com/YurrAWizaard/DeathlyLauncher/releases/download/V1.0.2/DeathlyLauncher-macOS.dmg) · [Installation and security guidance](INSTALL.md)
 
 The Mac app is ad hoc signed without Apple notarization. Update manually by replacing the app in Applications. To check the download, save the DMG and `SHA256SUMS.txt` from the same release in a folder and run `shasum -a 256 -c SHA256SUMS.txt` there. Stop if the check fails.
 
